@@ -4783,8 +4783,8 @@ function renderCoverageReveal(data, animate = true) {
     // Deck-detail view has its own comprehension panel; the reveal is for the
     // fresh-parse moment (inspect / landing). No mass means nothing honest to
     // show. Hide in both cases.
-    const model = state.currentContext === 'deck' ? null : computeCoverageReveal(data);
-    if (!model || model.totalMass === 0) {
+    const model = computeCoverageReveal(data);
+    if (state.currentContext === 'deck' || model.totalMass === 0) {
         host.classList.add('hidden');
         host.innerHTML = '';
         return;
