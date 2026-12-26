@@ -589,6 +589,7 @@ async function fetchMe(background = false, sessionOnly = false) {
         if (background) {
             // The last numbers are known to be out of date: say so, don't show them.
             state.dashboard = null;
+            countsStale = true; // an older reply may still land
             return;
         }
         meShown = asked;

@@ -350,6 +350,31 @@ test('a failed recount leaves no old number on the page, and the next page asks 
   await expect(page.locator('#stat-known')).toHaveText('7');
 });
 
+test('a count older than a mark does not stay when the newer recount fails', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  await page.route('**/api/decks/1', (route) => route.fulfill(json({})));
+  await go(page, '#/decks');
+  me.hold = true;
+  await page.locator('[data-rename-deck="1"]').click();
+  await page.locator('#dialog-modal-input').fill('New name');
+  await page.locator('#dialog-modal-confirm').click();
+  await expect.poll(() => me.held.length).toBe(1); // renaming recounts too
+
+  await go(page, '#/results');
+  await knownButton(page, 'kissa').click();
+  await expect(knownButton(page, 'kissa')).toHaveClass(/is-active/);
+  me.known = 2;
+  await go(page, '#/dashboard');
+  await expect.poll(() => me.held.length).toBe(2);
+  await me.held.pop()!.route.abort();
+  await expect(page.locator('#stat-known')).toHaveText('-');
+
+  me.hold = false;
+  await me.release();
+  await expect(page.locator('#stat-known')).toHaveText('2');
+});
+
 test('a session that ended between an answer and the next card leads to sign-in', async ({ page }) => {
   const me = await stubMe(page);
   await openReview(page, me);
