@@ -2043,6 +2043,7 @@ async function refreshDashboardSoon(): Promise<void> {
 // Redraws the open page if it shows recounted numbers. Not /review: its card and
 // deck filter don't depend on them, and the learner may be using both.
 function showNewCounts(languageChanged: boolean): void {
+    if (state.role === 'anon') refreshResultsViews(); // the session ended: no more marking
     const route = currentRoute();
     if (!isRouteAllowed(route).allowed) {
         renderRoute(); // the session ended
