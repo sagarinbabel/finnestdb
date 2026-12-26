@@ -277,6 +277,9 @@ func (p dictionaryParser) Parse(db *store.DB, lang, text string) (*ParseResult, 
 	if result == nil {
 		return nil, fmt.Errorf("parser returned no result")
 	}
+	if err := db.RequestErr(); err != nil {
+		return nil, err
+	}
 
 	sentences := toParsedSentences(result)
 
@@ -289,6 +292,9 @@ func (p dictionaryParser) Parse(db *store.DB, lang, text string) (*ParseResult, 
 	lemmaKeys := resolvedLemmaKeys(formResolutions)
 	glosses := db.BatchLookupGlosses(lemmaKeys, lang)
 	lookupGlossesNs := time.Since(glossLookupStartedAt).Nanoseconds()
+	if err := db.RequestErr(); err != nil {
+		return nil, err
+	}
 
 	resolveStartedAt := time.Now()
 	detailedSentences := resolveDictionarySentences(sentences, formResolutions)
@@ -333,6 +339,9 @@ func (p dictionaryParser) ParseChapters(db *store.DB, lang string, chapters []Ch
 		if strings.TrimSpace(ch.Text) == "" {
 			continue
 		}
+		if err := db.RequestErr(); err != nil {
+			return nil, err
+		}
 		result, err := p.analyzer(lang, ch.Text)
 		if err != nil {
 			return nil, fmt.Errorf("parse error: %w", err)
@@ -358,6 +367,9 @@ func (p dictionaryParser) ParseChapters(db *store.DB, lang string, chapters []Ch
 	lemmaKeys := resolvedLemmaKeys(formResolutions)
 	glosses := db.BatchLookupGlosses(lemmaKeys, lang)
 	lookupGlossesNs := time.Since(glossLookupStartedAt).Nanoseconds()
+	if err := db.RequestErr(); err != nil {
+		return nil, err
+	}
 
 	resolveStartedAt := time.Now()
 	detailedSentences := resolveDictionarySentences(allSentences, formResolutions)

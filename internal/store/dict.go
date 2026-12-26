@@ -91,6 +91,10 @@ func (d *DB) BatchLookupForms(forms []string, lang string, parserMode string) ma
 	defer stmtLemmas.Close()
 
 	for _, form := range forms {
+		if d.RequestErr() != nil {
+			return result
+		}
+
 		// Dictionary rows are stored in lowercase (kaikki.org normalization).
 		// Normalize the lookup key so sentence-initial capitals ("Kirjassa")
 		// and proper nouns resolve correctly.
@@ -1465,6 +1469,9 @@ func (d *DB) batchLookupAllForms(forms []string, lang, parserMode string, opts A
 	defer stmt.Close()
 
 	for _, form := range forms {
+		if d.RequestErr() != nil {
+			return result
+		}
 		lower := strings.ToLower(form)
 		if parserMode == "custom" {
 			if res, ok := lookupLexOverlay(lang, form); ok {
@@ -1718,6 +1725,9 @@ func (d *DB) BatchLookupGlosses(lemmas []LemmaKey, lang string) map[LemmaKey]str
 	defer stmt.Close()
 
 	for _, k := range lemmas {
+		if d.RequestErr() != nil {
+			return result
+		}
 		var gloss string
 		var source string
 		if err := stmt.QueryRow(k.Lemma, k.POS, lang, k.Lemma, k.POS, lang).Scan(&gloss, &source); err == nil && gloss != "" {
