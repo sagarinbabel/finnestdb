@@ -316,7 +316,7 @@ test('the recount leaves the card, the deck filter and the focus alone', async (
   expect(review.nextCalls).toBe(2);
 });
 
-test('a late card in the old language does not replace the one in the language switched to in another tab', async ({ page }) => {
+test('a late card in the old language does not replace the one in the language switched to', async ({ page }) => {
   const me = await stubMe(page);
   await openReview(page);
   let slowReply: Route | undefined;
@@ -331,10 +331,13 @@ test('a late card in the old language does not replace the one in the language s
     await route.fulfill(reply(lang));
   });
 
-  me.active = 'ET';
   await good(page).click();
+  await expect.poll(() => slowReply !== undefined).toBe(true);
+  me.active = 'ET';
+  await page.locator('#nav-language-toggle').click();
+  await page.locator('#nav-language-menu [data-lang="ET"]').click();
   await expect(card(page)).toHaveText('sanaET');
-  expect(slowReply).toBeDefined();
+
   await slowReply!.fulfill(reply('FI'));
   await page.waitForTimeout(200);
   await expect(card(page)).toHaveText('sanaET');
