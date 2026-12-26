@@ -516,7 +516,7 @@ func toParsedSentences(result *parserffi.AnalysisResult) []parsedSentence {
 
 		text := textBuilder.String()
 		if text != "" {
-			sentences = append(sentences, parsedSentence{Tokens: tokens, Text: text})
+			sentences = append(sentences, splitLongSentence(parsedSentence{Tokens: tokens, Text: text})...)
 		}
 	}
 	return sentences
