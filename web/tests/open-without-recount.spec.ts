@@ -90,6 +90,7 @@ for (const p of PAGES) {
 
   test(`${p.hash} says so when the counts are lost, and gets them on the next page`, async ({ page }) => {
     const held = await open(page, p.hash);
+    await active(page, p.page); // lost any earlier, the page asks again as it opens
     await lose(held.counts);
     await expect(page.locator(p.at)).toContainText("Couldn't load");
     await expect(page.locator(p.page)).not.toContainText(p.never, { useInnerText: true });
@@ -103,6 +104,16 @@ for (const p of PAGES) {
     await expect(page.locator(p.at)).toContainText(p.then);
   });
 }
+
+test('counts lost before the page knows who is signed in are asked for again', async ({ page }) => {
+  const held = await holdMe(page);
+  await page.goto('/#/languages');
+  await lose(held.counts);
+  await answer(held.sessions, session);
+  await active(page, '#languages-page');
+  await answer(held.counts, full);
+  await expect(page.locator('#languages-list .language-row-sub').first()).toContainText('1,234 known words');
+});
 
 test('the vocabulary page shows no false zero while the counts are on their way', async ({ page }) => {
   const held = await open(page, '#/vocab');
