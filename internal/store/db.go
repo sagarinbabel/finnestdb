@@ -3167,9 +3167,15 @@ func (d *DB) CountDueCards(userID int64) (int, error) {
 }
 
 func (d *DB) CountNewCards(userID int64) (int, error) {
+	remaining, err := d.remainingNewCardsToday(userID)
+	if err != nil {
+		return 0, err
+	}
+	// The result is capped at today's remaining allowance, so stop counting there.
 	var count int
-	err := d.db.QueryRow(
-		`SELECT COUNT(*)
+	err = d.db.QueryRow(
+		`SELECT COUNT(*) FROM (
+		 SELECT 1
 		   FROM cards c
 		   JOIN card_state cs ON cs.card_id = c.id
 		  WHERE c.user_id = ?
@@ -3183,20 +3189,11 @@ func (d *DB) CountNewCards(userID int64) (int, error) {
 		        SELECT 1 FROM user_ignored_lemmas ui
 		         WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
 		    )
-		    AND NOT `+suppressedCardPredicate("c"),
-		userID,
+		    AND NOT `+suppressedCardPredicate("c")+`
+		  LIMIT ?)`,
+		userID, remaining,
 	).Scan(&count)
-	if err != nil {
-		return 0, err
-	}
-	remaining, err := d.remainingNewCardsToday(userID)
-	if err != nil {
-		return 0, err
-	}
-	if count > remaining {
-		count = remaining
-	}
-	return count, nil
+	return count, err
 }
 
 func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*ReviewCard, error) {
@@ -3231,35 +3228,15 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 		OR EXISTS (SELECT 1 FROM user_deck_subscriptions s
 		            WHERE s.user_id = c.user_id AND s.deck_id = d.id))`
 
-	query := `SELECT c.id, c.lang, c.surface_norm, c.lemma, c.pos, COALESCE(l.gloss, ''),
-	                 COALESCE((
-	                     SELECT s.text
-	                       FROM occurrence o
-	                       JOIN sentences s ON s.id = o.sentence_id
-	                       JOIN decks d ON d.id = o.deck_id
-	                      WHERE ` + studiedDeckClause + `
-	                        AND d.lang = c.lang
-	                        AND o.lemma = c.lemma AND o.pos = c.pos
-	                        AND ` + occurrenceSurfaceNormExpr("o") + ` = c.surface_norm` + deckOccurrenceFilter + `
-	                      ORDER BY s.id ASC
-	                      LIMIT 1
-	                 ), ''),
-	                 COALESCE((
-	                     SELECT d.title
-	                       FROM occurrence o
-	                       JOIN decks d ON d.id = o.deck_id
-	                      WHERE ` + studiedDeckClause + `
-	                        AND d.lang = c.lang
-	                        AND o.lemma = c.lemma
-	                        AND o.pos = c.pos
-	                        AND ` + occurrenceSurfaceNormExpr("o") + ` = c.surface_norm` + deckOccurrenceFilter + `
-	                      ORDER BY d.created_at DESC, d.id DESC
-	                      LIMIT 1
-	                 ), '')
+	// Choose the card first, then look up its example and title. Selected
+	// alongside the candidates, those subqueries ran again for every card that
+	// beat the best one so far. CROSS JOIN makes SQLite start from the decks, so
+	// idx_occurrence_deck_lemma_pos applies; it otherwise scans every user's
+	// occurrences.
+	query := `WITH pick AS MATERIALIZED (
+	          SELECT c.id
 	            FROM cards c
 	            JOIN card_state cs ON cs.card_id = c.id
-	       LEFT JOIN lemmas l
-	              ON l.lang = c.lang AND l.lemma = c.lemma AND l.pos = c.pos
 	           WHERE c.user_id = ?
 	             AND c.mwe_id IS NULL
 	             AND NOT EXISTS (
@@ -3275,14 +3252,46 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	        ORDER BY CASE WHEN cs.last_answer_at IS NULL THEN 0 ELSE 1 END,
 	                 COALESCE(cs.next_due, '1970-01-01 00:00:00') ASC,
 	                 c.id ASC
-	           LIMIT 1`
+	           LIMIT 1)
+	          SELECT c.id, c.lang, c.surface_norm, c.lemma, c.pos, COALESCE(l.gloss, ''),
+	                 COALESCE((
+	                     SELECT s.text
+	                       FROM decks d
+	                 CROSS JOIN occurrence o ON o.deck_id = d.id
+	                       JOIN sentences s ON s.id = o.sentence_id
+	                      WHERE ` + studiedDeckClause + `
+	                        AND d.lang = c.lang
+	                        AND o.lemma = c.lemma AND o.pos = c.pos
+	                        AND ` + occurrenceSurfaceNormExpr("o") + ` = c.surface_norm` + deckOccurrenceFilter + `
+	                      ORDER BY s.id ASC
+	                      LIMIT 1
+	                 ), ''),
+	                 COALESCE((
+	                     SELECT d.title
+	                       FROM decks d
+	                 CROSS JOIN occurrence o ON o.deck_id = d.id
+	                      WHERE ` + studiedDeckClause + `
+	                        AND d.lang = c.lang
+	                        AND o.lemma = c.lemma
+	                        AND o.pos = c.pos
+	                        AND ` + occurrenceSurfaceNormExpr("o") + ` = c.surface_norm` + deckOccurrenceFilter + `
+	                      ORDER BY d.created_at DESC, d.id DESC
+	                      LIMIT 1
+	                 ), '')
+	            FROM pick
+	            JOIN cards c ON c.id = pick.id
+	       LEFT JOIN lemmas l
+	              ON l.lang = c.lang AND l.lemma = c.lemma AND l.pos = c.pos`
 
 	queryArgs := []any{userID}
 	if deckID != nil {
-		queryArgs = []any{*deckID, *deckID, userID, *deckID}
+		queryArgs = append(queryArgs, *deckID)
 	}
 	if lang != "" {
 		queryArgs = append(queryArgs, lang)
+	}
+	if deckID != nil {
+		queryArgs = append(queryArgs, *deckID, *deckID)
 	}
 
 	var card ReviewCard
@@ -4648,15 +4657,18 @@ func (d *DB) remainingNewCardsToday(userID int64) (int, error) {
 		return 0, err
 	}
 
+	// introduced_at is always sqliteTime text (UTC), so today is a plain text
+	// range. CROSS JOIN starts from idx_card_state_introduced_at, which reads
+	// today's introductions instead of every card the user has.
 	var introducedToday int
 	err = d.db.QueryRow(
 		`SELECT COUNT(*)
-		   FROM cards c
-		   JOIN card_state cs ON cs.card_id = c.id
+		   FROM card_state cs
+	 CROSS JOIN cards c ON c.id = cs.card_id
 		  WHERE c.user_id = ?
 		    AND c.mwe_id IS NULL
-		    AND cs.introduced_at IS NOT NULL
-		    AND date(cs.introduced_at) = date(CURRENT_TIMESTAMP)`,
+		    AND cs.introduced_at >= date(CURRENT_TIMESTAMP)
+		    AND cs.introduced_at < date(CURRENT_TIMESTAMP, '+1 day')`,
 		userID,
 	).Scan(&introducedToday)
 	if err != nil {
