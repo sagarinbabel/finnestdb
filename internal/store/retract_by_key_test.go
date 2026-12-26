@@ -171,36 +171,36 @@ func TestRetractLeavesRowsAnotherReportOwns(t *testing.T) {
 	}
 }
 
-// recordingConnector opens sqlite3 connections that log the statements they were
+// loggingConnector opens sqlite3 connections that log the statements they were
 // given. sql.OpenDB takes it directly: sql.Register would panic on the second run
 // of a test in one process (go test -count=2), because names stay registered.
-type recordingConnector struct {
+type loggingConnector struct {
 	sqlite3.SQLiteDriver
 	dsn string
 	log *[]string
 }
 
-type recordingConn struct {
+type loggingConn struct {
 	*sqlite3.SQLiteConn
 	log *[]string
 }
 
-func (c *recordingConnector) Connect(context.Context) (driver.Conn, error) {
+func (c *loggingConnector) Connect(context.Context) (driver.Conn, error) {
 	conn, err := c.SQLiteDriver.Open(c.dsn)
 	if err != nil {
 		return nil, err
 	}
-	return &recordingConn{conn.(*sqlite3.SQLiteConn), c.log}, nil
+	return &loggingConn{conn.(*sqlite3.SQLiteConn), c.log}, nil
 }
 
-func (c *recordingConnector) Driver() driver.Driver { return &c.SQLiteDriver }
+func (c *loggingConnector) Driver() driver.Driver { return &c.SQLiteDriver }
 
-func (c *recordingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+func (c *loggingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	*c.log = append(*c.log, query)
 	return c.SQLiteConn.ExecContext(ctx, query, args)
 }
 
-func (c *recordingConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+func (c *loggingConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	*c.log = append(*c.log, query)
 	return c.SQLiteConn.QueryContext(ctx, query, args)
 }
@@ -218,7 +218,7 @@ func TestRetractNeverScansTheDictionary(t *testing.T) {
 	userID := seedRetractDictionary(t, db)
 
 	var statements []string
-	recorded := sql.OpenDB(&recordingConnector{dsn: path + "?_busy_timeout=5000&_foreign_keys=on", log: &statements})
+	recorded := sql.OpenDB(&loggingConnector{dsn: path + "?_busy_timeout=5000&_foreign_keys=on", log: &statements})
 	defer recorded.Close()
 
 	for _, c := range []retractCase{
@@ -236,7 +236,7 @@ func TestRetractNeverScansTheDictionary(t *testing.T) {
 				t.Fatal("no statements recorded")
 			}
 			for _, statement := range statements {
-				for _, step := range queryPlan(t, db, statement) {
+				for _, step := range statementPlan(t, db, statement) {
 					if strings.HasPrefix(step, "SCAN forms") || strings.HasPrefix(step, "SCAN lemmas") {
 						t.Errorf("%s, snapshot=%v: %s in\n%s", c.name, snapshot, step, statement)
 					}
@@ -246,7 +246,7 @@ func TestRetractNeverScansTheDictionary(t *testing.T) {
 	}
 }
 
-func queryPlan(t *testing.T, db *DB, statement string) []string {
+func statementPlan(t *testing.T, db *DB, statement string) []string {
 	t.Helper()
 	// Unbound parameters read as NULL, which does not change the plan here.
 	conn, err := db.db.Conn(context.Background())
