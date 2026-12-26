@@ -1274,12 +1274,6 @@ body {
     table-layout: fixed;
 }
 
-/* Lets the browser keep the other rows' paint when one row changes. Looks and
-   table semantics stay the same; on a big deck a click shows about twice as fast. */
-#word-table-body > tr {
-    isolation: isolate;
-}
-
 .word-table th {
     text-align: left;
     padding: 0.6rem 0.75rem;
