@@ -34,7 +34,8 @@
 #       cmd/scrapegutenberg.
 #   8.  Import all of the above into finnestdb.db.
 #   9.  Generate FI/ET lemmatizer tables (best effort; FI needs VFST_PATH,
-#       ET uses HFSTOL_PATH or localdata/lemmatizer-fi-et/analyser-gt-desc.hfstol).
+#       ET uses HFSTOL_PATH or localdata/lemmatizer-fi-et/analyser-gt-desc.hfstol),
+#       and the fast .bin form of tables that lack an up-to-date one.
 #   10. Fetch public frequency baselines (~10 MB) via cmd/fetchfrequency.
 #
 # Usage:
@@ -206,6 +207,24 @@ else
     warn "HFSTOL_PATH not set and default analyser missing at $DEFAULT_HFSTOL_PATH - skipping lemmatizer ET table generation."
     warn "   Without it, the ET FST candidate merge/scoring path is reduced."
     warn "   Run 'make doctor' and read docs/LOCAL_TOOLING.md before assuming the analyser is absent."
+fi
+
+# Tables made before the .bin form existed, or changed since, get one here.
+# Same date rule as the loader (docs/FST_LEMMATIZER.md "Binary tables"): a .bin
+# that is not newer than its JSON is suspect. The app works without it, so a
+# failure only warns.
+NEED_LEMMATIZER_BIN=
+for table in "$LEMMATIZER_FI_TABLE" "$LEMMATIZER_ET_TABLE"; do
+    [[ -f "$table" ]] || continue
+    if [[ "${table%.json}.bin" -nt "$table" ]]; then
+        log "Fast form of $table already up to date - skipping."
+    else
+        NEED_LEMMATIZER_BIN=1
+    fi
+done
+if [[ -n "$NEED_LEMMATIZER_BIN" ]]; then
+    log "Making the fast .bin form of the lemmatizer tables…"
+    make gen-lemmatizer-bin || warn "gen-lemmatizer-bin failed; continuing. The first parse after a restart stays slow."
 fi
 
 # ── 10. public frequency baselines (best effort) ──────────────────────────────

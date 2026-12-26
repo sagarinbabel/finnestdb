@@ -158,7 +158,9 @@ make run
 
 `scripts/setup-local.sh` is the single bootstrap entry point - see
 [`docs/ARTIFACT_POLICY.md`](docs/ARTIFACT_POLICY.md) for what data lives where.
-It is idempotent: re-running skips already-fetched content. Knobs:
+It is idempotent: re-running skips already-fetched content. If your word tables
+predate their fast `.bin` form, `make gen-lemmatizer-bin` (or re-running the
+script) adds it and cuts seconds from the first parse after a restart. Knobs:
 
 - **No `EKILEX_API_KEY`**: the script auto-skips the multi-hour Ekilex
   `/api/word/details` scrape. The parser still works; Estonian coverage is

@@ -131,6 +131,11 @@ is no JSON, loading fails with an error that names the `.bin`.
   than the `.bin`. After restoring an old table by hand, run
   `make gen-lemmatizer-bin`.
 
+`scripts/setup-local.sh` makes a `.bin` that is missing or not newer than its
+JSON. It checks dates only, so a newer `.bin` that the server ignores for
+another reason stays until you run `make gen-lemmatizer-bin`; the log line and
+`make doctor` both say so.
+
 A `.bin` with no JSON beside it works, so a server can ship only the two small
 files. To go back to the JSON, delete the `.bin` files and restart.
 

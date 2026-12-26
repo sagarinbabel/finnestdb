@@ -94,8 +94,10 @@ func main() {
 		fatalf("write %s: %v", *outPath, err)
 	}
 	if strings.HasSuffix(*outPath, ".json") {
+		// Not fatal: the table is complete and the server can load it, and a
+		// failure here would stop scripts/setup-local.sh halfway.
 		if err := writeBin(*lang, *outPath, b); err != nil {
-			fatalf("%s is complete, but its .bin is not: %v", *outPath, err)
+			fmt.Fprintf(os.Stderr, "warning: %s is complete, but its .bin is not: %v\n", *outPath, err)
 		}
 	}
 }
