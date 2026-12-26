@@ -7,7 +7,7 @@ const finnishText = 'Menin pankkiin eilen ja ostin hyvää leipää. Kissa nukku
 // Anonymous /api/me mock. anonMax lets a test dial the surfaced cap so the
 // char counter and cap-error copy can be asserted deterministically.
 async function mockAnonMe(page: Page, anonMax = 300000): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

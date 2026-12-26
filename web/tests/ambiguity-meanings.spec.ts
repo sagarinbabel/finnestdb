@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 // (FST-only) - exactly the shape /api/parse produces for a signed-in learner.
 
 async function mockUser(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

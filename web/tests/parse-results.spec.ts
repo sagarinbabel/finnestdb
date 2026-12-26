@@ -30,7 +30,7 @@ interface MockMeOptions {
 }
 
 async function mockMe(page: Page, role: Role, opts: MockMeOptions = {}): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     if (role === 'anon') {
       await route.fulfill({
         status: 200,
@@ -161,11 +161,10 @@ test('anonymous user trying parse history is redirected to sign-in', async ({ pa
 // ── Sign-in flow ───────────────────────────────────────────────────────────
 
 test('successful sign-in lands on dashboard', async ({ page }) => {
-  // First /api/me is anon so we render the signin form, second is user after login.
-  let meCallCount = 0;
-  await page.route('**/api/me', async (route) => {
-    meCallCount += 1;
-    if (meCallCount === 1) {
+  // /api/me is anon until login, so we render the signin form, then the user.
+  let loggedIn = false;
+  await page.route('**/api/me*', async (route) => {
+    if (!loggedIn) {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -184,6 +183,7 @@ test('successful sign-in lands on dashboard', async ({ page }) => {
     }
   });
   await page.route('**/api/auth/login', async (route) => {
+    loggedIn = true;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -426,7 +426,7 @@ test('user can save inspected results as a deck and review the first due card', 
     },
   };
 
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -508,7 +508,7 @@ test('user can save inspected results as a deck and review the first due card', 
 test('paste a paragraph, save modal prefills a derived title, deck list shows it', async ({ page }) => {
   let meDecks: Array<{ id: number; title: string; lang: string; known: number; unique: number; due: number }> = [];
 
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -574,7 +574,7 @@ test('review card with no source sentence renders as a plain word card', async (
     },
   };
 
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -867,7 +867,7 @@ test('anonymous user hitting /#/results with no parse lands on the landing form'
 test('signing out clears prior parse results from memory and route', async ({ page }) => {
   // Start signed in, parse, then flip /api/me to anon and sign out.
   let authed = true;
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     if (authed) {
       await route.fulfill({
         status: 200,

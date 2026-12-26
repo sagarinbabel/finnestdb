@@ -16,7 +16,7 @@ function activityDays(counts: number[]): { day: string; count: number }[] {
 }
 
 async function mockMe(page: Page, opts: { cardsInReview: number; reviewsToday: number; activity: number[] }): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

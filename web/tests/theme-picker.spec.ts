@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Anonymous /api/me so the landing nav (which hosts the picker) renders.
 async function mockAnonMe(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

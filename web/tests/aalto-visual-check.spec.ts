@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 async function mockAnonMe(page: Page) {
-  await page.route('**/api/me', r => r.fulfill({ status:200, contentType:'application/json',
+  await page.route('**/api/me*', r => r.fulfill({ status:200, contentType:'application/json',
     body: JSON.stringify({ authenticated:false, user:null, anon_max_chars:300000 }) }));
 }
 // The theme picker lives in .nav-actions, which (like the rest of the desktop

@@ -10,7 +10,7 @@ const finnishText = 'Menin pankkiin eilen ja ostin hyvää leipää. Kissa nukku
 // ── Shared /api/me mocks ────────────────────────────────────────────────────
 
 async function mockUserMe(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -25,7 +25,7 @@ async function mockUserMe(page: Page): Promise<void> {
 }
 
 async function mockAnonMe(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

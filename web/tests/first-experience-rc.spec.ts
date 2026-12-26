@@ -50,7 +50,7 @@ function pendingReason(c: RCCase): string {
 // ── Shared mocks (mirrors web/tests/parse-results.spec.ts conventions) ─────
 
 async function mockSignedInUser(page: Page, lang: 'FI' | 'ET'): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -74,7 +74,7 @@ async function mockSignedInUser(page: Page, lang: 'FI' | 'ET'): Promise<void> {
 // (Words tab table + POS filter) plus that signed-in-only controls are absent.
 
 async function mockAnonMe(page: Page, anonMaxChars = 300000): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -186,7 +186,7 @@ async function runDeckSaveAndFirstReview(page: Page, lang: 'FI' | 'ET'): Promise
     },
   };
 
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -404,7 +404,7 @@ async function runKnownWordImport(page: Page, lang: 'fi' | 'et', words: string[]
   let knownWords: Array<{ lemma: string; pos: string; lang: string }> = [];
   let importPayload: any = null;
 
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
