@@ -4,6 +4,7 @@
         fetch-ekilex-refresh fetch-ekilex-sample fetch-ekilex \
         reduce-ekilex \
         gen-lemmatizer-tables-fi gen-lemmatizer-tables-et gen-lemmatizer-wordlist-fi \
+        gen-lemmatizer-bin \
         gen-catalog gen-catalog-check \
         reimport-dict-fi reimport-dict-et reimport-dict verify-dict db-invariants \
         setup-omorfi setup-estnltk eval eval-watch eval-check compare-parsers compare-parsers-et \
@@ -129,6 +130,20 @@ gen-lemmatizer-tables-et:
 	go run ./cmd/genlemmatizertables -lang et -hfstol "$(HFSTOL_PATH)" \
 	  -wordlist cmd/genlemmatizertables/wordlists/et_smoke.txt \
 	  -out localdata/lemmatizer-fi-et/tables/et_min.json
+
+# Writes fi_min.bin / et_min.bin from the JSON tables you already have, so the
+# server loads them in milliseconds. The two targets above do this themselves.
+gen-lemmatizer-bin:
+	@found=; for lang in fi et; do \
+		json=localdata/lemmatizer-fi-et/tables/$${lang}_min.json; \
+		[ -f "$$json" ] || continue; \
+		found=1; echo "Converting $$json"; \
+		go run ./cmd/genlemmatizertables -lang $$lang -from-json "$$json" || exit 1; \
+	done; \
+	if [ -z "$$found" ]; then \
+		echo "No JSON tables under localdata/lemmatizer-fi-et/tables; run gen-lemmatizer-tables-fi / -et first."; \
+		exit 1; \
+	fi
 
 # ── Dictionary import targets ──────────────────────────────────────────────────
 # First-time import: skips if the table already has rows for that lang.

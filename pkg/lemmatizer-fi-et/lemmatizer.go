@@ -6,6 +6,9 @@
 // The tables are produced by cmd/genlemmatizertables (FI) and equivalent
 // pipelines (ET) into localdata/lemmatizer-fi-et/tables/, and loaded
 // from disk on New(). Test fixtures live under testdata/lemmatizer/.
+//
+// Beside each JSON table there may be a .bin with the same words, which
+// loads in milliseconds instead of seconds. See package bintable.
 package lemmatizer
 
 import (
@@ -13,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 
+	"finnestdb/pkg/lemmatizer-fi-et/bintable"
 	"finnestdb/pkg/lemmatizer-fi-et/lexadverbs"
 	"finnestdb/pkg/lemmatizer-fi-et/udfeats"
 	"finnestdb/pkg/lemmatizer-fi-et/voikkomap"
@@ -40,9 +45,18 @@ var ErrNoTables = errors.New("lemmatizer: no tables found")
 // Lemmatizer holds the loaded analysis tables and dispatches Lemmatize
 // calls per language. Safe for concurrent use after construction.
 type Lemmatizer struct {
-	fi map[string][]Analysis
-	et map[string][]Analysis
+	fi table
+	et table
 }
+
+// table is one language's words: a parsed JSON table or its binary form.
+type table interface {
+	Lookup(word string) []Analysis
+}
+
+type jsonTable map[string][]Analysis
+
+func (t jsonTable) Lookup(word string) []Analysis { return t[word] }
 
 // New constructs a Lemmatizer reading FI/ET tables from the directory
 // resolved by LEMMATIZER_TABLES_DIR (falling back to DefaultTablesDir).
@@ -62,14 +76,17 @@ func New() (*Lemmatizer, error) {
 // fi_min.json (e.g. because no ET generator exists yet) loads FI and
 // returns empty analyses for ET. Returns an error only when both
 // tables are missing or when a present table fails to parse.
+//
+// A .bin beside the JSON, or alone, is used when it is intact and matches.
+// Otherwise the JSON is used, with one log line saying why.
 func NewFromDir(dir string) (*Lemmatizer, error) {
 	fiPath := filepath.Join(dir, "fi_min.json")
 	etPath := filepath.Join(dir, "et_min.json")
-	fi, err := loadTable(fiPath)
+	fi, err := loadTable(fiPath, "FI")
 	if err != nil {
 		return nil, fmt.Errorf("lemmatizer: load FI table: %w", err)
 	}
-	et, err := loadTable(etPath)
+	et, err := loadTable(etPath, "ET")
 	if err != nil {
 		return nil, fmt.Errorf("lemmatizer: load ET table: %w", err)
 	}
@@ -79,19 +96,34 @@ func NewFromDir(dir string) (*Lemmatizer, error) {
 	return &Lemmatizer{fi: fi, et: et}, nil
 }
 
-// loadTable reads and parses one table. Returns (nil, nil) when the
-// file is absent so the caller can degrade gracefully.
-func loadTable(path string) (map[string][]Analysis, error) {
+// loadTable loads one table, from its .bin if possible. Returns (nil, nil)
+// when neither file is there so the caller can degrade gracefully.
+func loadTable(path, lang string) (table, error) {
+	bin, binErr := bintable.Load(path, lang)
+	if binErr == nil {
+		return bin, nil
+	}
+	noBin := errors.Is(binErr, fs.ErrNotExist)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		if noBin {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%s: %w", bintable.PathFor(path), binErr)
 	}
 	if err != nil {
 		return nil, err
 	}
-	var t map[string][]Analysis
+	if !noBin {
+		log.Printf("lemmatizer: ignoring %s (%v); loading the slower %s instead. `make gen-lemmatizer-bin` rebuilds it",
+			bintable.PathFor(path), binErr, filepath.Base(path))
+	}
+	var t jsonTable
 	if err := json.Unmarshal(b, &t); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if t == nil {
+		return nil, nil
 	}
 	return t, nil
 }
@@ -141,10 +173,10 @@ func (l *Lemmatizer) Lemmatize(lang, word string) []Analysis {
 		if overlay, ok := lexadverbs.LookupFI(word); ok {
 			return overlay
 		}
-		if l.fi == nil || len(l.fi) == 0 {
+		if l.fi == nil {
 			return nil
 		}
-		raw := l.fi[word]
+		raw := l.fi.Lookup(word)
 		if len(raw) == 0 {
 			return nil
 		}
@@ -153,10 +185,10 @@ func (l *Lemmatizer) Lemmatize(lang, word string) []Analysis {
 		if overlay, ok := lexadverbs.LookupET(word); ok {
 			return overlay
 		}
-		if l.et == nil || len(l.et) == 0 {
+		if l.et == nil {
 			return nil
 		}
-		return l.et[word]
+		return l.et.Lookup(word)
 	default:
 		return nil
 	}
