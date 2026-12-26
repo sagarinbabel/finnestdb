@@ -217,6 +217,52 @@ func TestDeadSessionsStayDead(t *testing.T) {
 	}
 }
 
+// Why it matters: a request can find its session live and then have to wait to
+// renew it, while the learner logs out in another tab. The renewal arrives after
+// the logout and must not touch the session any more.
+func TestLogoutWinsOverARenewalAlreadyWaiting(t *testing.T) {
+	db := lockTestDB(t, "wal")
+	_, token := signedInUser(t, db, "logout@example.com", time.Now().Add(time.Hour)) // renewal is due
+	before := sessionExpiry(t, db, token)
+
+	ctx := context.Background()
+	logout, err := db.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logout.Close()
+	if _, err := logout.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		t.Fatal(err)
+	}
+
+	request := make(chan error, 1)
+	go func() {
+		_, err := db.GetUserBySessionTokenHash(token, testSessionWindow)
+		request <- err
+	}()
+	select {
+	case err := <-request:
+		t.Fatalf("the renewal did not wait for the logout (err %v), so this test proves nothing", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err := logout.ExecContext(ctx, `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ?`, token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := logout.ExecContext(ctx, `COMMIT`); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-request; err != nil {
+		t.Fatalf("request racing a logout: %v", err)
+	}
+
+	if after := sessionExpiry(t, db, token); !after.Equal(before) {
+		t.Errorf("a logged-out session was extended from %v to %v", before, after)
+	}
+	if user, err := db.GetUserBySessionTokenHash(token, testSessionWindow); err != nil || user != nil {
+		t.Errorf("after logout: got user %+v, err %v; want nobody", user, err)
+	}
+}
+
 // Why it matters: the renewal is what keeps an active learner signed in, and
 // skipping it is what keeps page reads off the write lock. Both have to hold
 // for any window, including one shorter than the hour the skip is based on.
