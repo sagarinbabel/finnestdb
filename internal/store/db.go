@@ -292,7 +292,14 @@ func NewDB(dbPath string) (*DB, error) {
 	//
 	// It stops NEW orphans; it does not retroactively reject existing ones,
 	// since SQLite only checks statements it runs from here on.
-	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000&_foreign_keys=on")
+	//
+	// _txlock=immediate makes every Begin take the write lock up front, where
+	// _busy_timeout applies. A default transaction starts as a reader, and if
+	// another connection commits before its first write, that write fails at
+	// once with "database is locked" (SQLITE_BUSY_SNAPSHOT) - no waiting. The
+	// price: a function holding a transaction must not write through d.db, or
+	// it waits for itself until the timeout.
+	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000&_foreign_keys=on&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -1369,25 +1376,31 @@ func (d *DB) CreateSession(userID int64, tokenHash string, expiresAt time.Time) 
 // returns the owning user. Returns (nil, nil) when no active session exists
 // (missing, expired, or revoked). When a session is matched, expires_at is
 // extended to (now + slidingWindow) before returning - this implements the
-// rolling-expiry behavior.
+// rolling-expiry behavior. The extension is written only once it is worth
+// more than sessionRenewalSlack, so most requests stay pure reads and do not
+// queue behind another connection's write lock.
 func (d *DB) GetUserBySessionTokenHash(tokenHash string, slidingWindow time.Duration) (*User, error) {
 	var userID int64
+	var expiresAt time.Time
 	now := time.Now().UTC()
 	err := d.db.QueryRow(
-		`SELECT user_id FROM user_sessions
+		`SELECT user_id, expires_at FROM user_sessions
 		 WHERE token_hash = ?
 		   AND revoked_at IS NULL
 		   AND expires_at > ?`,
 		tokenHash, now,
-	).Scan(&userID)
+	).Scan(&userID, &expiresAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if slidingWindow > 0 {
-		newExpiry := now.Add(slidingWindow)
+	newExpiry := now.Add(slidingWindow)
+	gain := newExpiry.Sub(expiresAt)
+	// gain < 0 means the stored expiry outlives the window (the window was
+	// shortened): write that too, so a session never lasts longer than it.
+	if slidingWindow > 0 && (gain < 0 || gain > sessionRenewalSlack(slidingWindow)) {
 		// Repeat the liveness predicate from the SELECT above. Without it the
 		// renewal matched on token_hash alone, so a logout racing an in-flight
 		// request extended the expiry of a row that had just been revoked.
@@ -1403,6 +1416,13 @@ func (d *DB) GetUserBySessionTokenHash(tokenHash string, slidingWindow time.Dura
 		}
 	}
 	return d.GetUserByID(userID)
+}
+
+// sessionRenewalSlack is how far a session's stored expiry may lag behind
+// (now + window) before it is rewritten, and so how much earlier than the full
+// window an idle session can end: an hour, or 1/24 of a window under a day.
+func sessionRenewalSlack(window time.Duration) time.Duration {
+	return min(time.Hour, window/24)
 }
 
 // RevokeSessionByTokenHash marks the matching session row as revoked. Idempotent.
