@@ -11,7 +11,7 @@ import { join } from 'node:path';
 const FONT_CSS = 'https://fonts.googleapis.com/**';
 
 async function mockAnonMe(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
