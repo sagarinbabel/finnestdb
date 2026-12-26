@@ -2,10 +2,13 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 // Marking a word and answering a review card used to wait for /api/me, which
 // recounts the whole account (seconds on large ones). The recount now runs in
-// the background. These specs hold its reply back to check what the learner sees
-// meanwhile, and that a late, failed or repeated recount does no harm.
+// the background, and only once a page that shows the counts is open. These specs
+// check that such a page never keeps an old number. They hold the reply back to
+// see what the learner gets meanwhile, and that a late, failed or repeated recount
+// does no harm.
 
 const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+const signedOut = { status: 401, contentType: 'text/plain', body: 'Authentication required' };
 
 type Me = ReturnType<typeof meStub>;
 
@@ -55,13 +58,17 @@ async function stubMe(page: Page): Promise<Me> {
   return me;
 }
 
-async function openWords(page: Page): Promise<string[]> {
+// Opens a page as a click on a link does.
+const go = (page: Page, hash: string) => page.evaluate((h) => { location.hash = h; }, hash);
+
+async function openWords(page: Page, me?: Me): Promise<string[]> {
   const marks: string[] = [];
   await page.route('**/api/parse', (route) => route.fulfill(json({
     lang: 'FI', total_tokens: 3, parse_duration_ms: 1,
     words: ['kissa', 'koira', 'talo'].map(lemma => ({ lemma, pos: 'NOUN', forms: [lemma], count: 1, gloss: lemma })),
   })));
   await page.route('**/api/lemma-state', async (route) => {
+    if (me && !me.signedIn) return route.fulfill(signedOut);
     const { lemma, status } = route.request().postDataJSON();
     marks.push(`${lemma} ${status}`);
     await route.fulfill(json({ status }));
@@ -76,11 +83,13 @@ async function openWords(page: Page): Promise<string[]> {
 const knownButton = (page: Page, lemma: string) =>
   page.locator('#word-table-body tr', { hasText: lemma }).locator('.word-pill-known');
 
-interface Review { answers: string[]; nextCalls: number; failSave: boolean; saveMs: number }
+interface Review { answers: string[]; nextCalls: number; nextLang: string | null; failSave: boolean; saveMs: number }
 
-async function openReview(page: Page): Promise<Review> {
-  const review: Review = { answers: [], nextCalls: 0, failSave: false, saveMs: 0 };
+async function openReview(page: Page, me?: Me): Promise<Review> {
+  const review: Review = { answers: [], nextCalls: 0, nextLang: null, failSave: false, saveMs: 0 };
   await page.route('**/api/review/next**', async (route) => {
+    if (me && !me.signedIn) return route.fulfill(signedOut);
+    review.nextLang = new URL(route.request().url()).searchParams.get('lang');
     const n = ++review.nextCalls;
     await route.fulfill(json({
       card_id: String(n), mode: 'sentence', deck_counts: [['Deck FI', '1']],
@@ -117,44 +126,82 @@ async function doubleClick(page: Page, selector: string): Promise<void> {
   await page.mouse.up({ clickCount: 2 });
 }
 
-test('a marked word settles while the recount is still running', async ({ page }) => {
+test('a marked word settles at once and asks for no recount', async ({ page }) => {
   const me = await stubMe(page);
   await openWords(page);
-  me.hold = true;
+  me.asked = 0;
 
   await knownButton(page, 'kissa').click();
   await expect(page.locator('.toast.success')).toContainText('marked known');
   await expect(knownButton(page, 'kissa')).toBeEnabled();
-  expect(me.held).toHaveLength(1);
+  await page.waitForTimeout(200);
+  expect(me.asked).toBe(0);
 });
 
-test('the next review card appears while the recount is still running, and is asked for once', async ({ page }) => {
+test('the next review card appears at once, is asked for once, and asks for no recount', async ({ page }) => {
   const me = await stubMe(page);
   const review = await openReview(page);
-  me.hold = true;
+  me.asked = 0;
 
   await good(page).click();
   await expect(card(page)).toHaveText('sana2');
-  await expect.poll(() => me.held.length).toBe(1);
-  await me.release();
   await page.waitForTimeout(200);
   expect(review.nextCalls).toBe(2);
+  expect(me.asked).toBe(0);
 });
 
-test('fast clicks share one more recount, never two at a time, and end on the right number', async ({ page }) => {
+for (const [hash, numbers] of [
+  ['#/dashboard', '#stat-known'],
+  ['#/decks', '#decks-list .deck-list-meta'],
+  ['#/vocab', '#vocab-stat-total'],
+  ['#/languages', '#languages-list .language-row-sub'],
+]) {
+  test(`${hash} opened after some marks recounts once and shows the new number`, async ({ page }) => {
+    const me = await stubMe(page);
+    await page.route('**/api/known-words**', (route) => route.fulfill(json({ known_words: [] })));
+    await page.goto(`/${hash}`);
+    await expect(page.locator(numbers).first()).toContainText('1');
+    await openWords(page);
+    me.asked = 0;
+    me.known = 100;
+    await knownButton(page, 'kissa').click();
+    await knownButton(page, 'koira').click();
+    await expect(knownButton(page, 'koira')).toHaveClass(/is-active/);
+
+    await page.goBack(); // to the parse form, which shows no counts
+    await expect(page.locator('#inspect-page')).toHaveClass(/active/);
+    expect(me.asked).toBe(0);
+    await page.goBack();
+    await expect(page.locator(numbers).first()).toContainText('100');
+    expect(me.asked).toBe(1);
+
+    // The numbers are right now, so moving on asks for nothing.
+    for (const next of ['#/dashboard', '#/decks', '#/vocab', '#/languages']) await go(page, next);
+    await page.waitForTimeout(200);
+    expect(me.asked).toBe(1);
+  });
+}
+
+test('marks made while a recount runs share one more, never two at a time, and end on the right number', async ({ page }) => {
   const me = await stubMe(page);
   const marks = await openWords(page);
   me.hold = true;
   me.asked = 0;
 
-  for (const lemma of ['kissa', 'koira', 'talo']) {
+  me.known++;
+  await knownButton(page, 'kissa').click();
+  await expect(knownButton(page, 'kissa')).toHaveClass(/is-active/);
+  await go(page, '#/dashboard');
+  await expect.poll(() => me.held.length).toBe(1);
+
+  await go(page, '#/results');
+  for (const lemma of ['koira', 'talo']) {
     me.known++;
     await knownButton(page, lemma).click();
     await expect(knownButton(page, lemma)).toHaveClass(/is-active/);
   }
   expect(marks).toEqual(['kissa known', 'koira known', 'talo known']);
-
-  await expect.poll(() => me.held.length).toBe(1);
+  await go(page, '#/dashboard');
   await me.release();
   await expect.poll(() => me.held.length).toBe(1);
   await me.release();
@@ -163,27 +210,51 @@ test('fast clicks share one more recount, never two at a time, and end on the ri
   expect(me.mostAtOnce).toBe(1);
 });
 
-test('numbers on an open page change when the recount arrives', async ({ page }) => {
+test('marks made while a recount runs are not forgotten when it lands first', async ({ page }) => {
   const me = await stubMe(page);
-  await page.route('**/api/known-words**', (route) => route.fulfill(json({ known_words: [] })));
-  const marks = await openWords(page);
+  await openWords(page);
   me.hold = true;
-  const places = [
-    ['kissa', '#/decks', '#decks-list .deck-list-meta'],
-    ['koira', '#/vocab', '#vocab-stat-total'],
-    ['talo', '#/languages', '#languages-list .language-row-sub'],
-  ];
-  for (const [i, [lemma, hash, numbers]] of places.entries()) {
-    await page.evaluate(() => { location.hash = '#/results'; });
-    me.known = 100 + i;
-    await knownButton(page, lemma).click();
-    await expect.poll(() => me.held.length).toBe(1);
-    await page.evaluate((h) => { location.hash = h; }, hash);
-    await expect(page.locator(numbers).first()).not.toContainText(String(me.known));
-    await me.release();
-    await expect(page.locator(numbers).first()).toContainText(String(me.known));
-  }
-  expect(marks).toHaveLength(3);
+  await knownButton(page, 'kissa').click();
+  await go(page, '#/dashboard');
+  await expect.poll(() => me.held.length).toBe(1);
+  await go(page, '#/results');
+  me.known = 3;
+  await knownButton(page, 'koira').click();
+  await expect(knownButton(page, 'koira')).toHaveClass(/is-active/);
+  await me.release();
+  await page.waitForTimeout(200);
+
+  me.hold = false;
+  await go(page, '#/dashboard');
+  await expect(page.locator('#stat-known')).toHaveText('3');
+});
+
+test('a mark saved after the learner has moved to the dashboard is counted there', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  let save: Route | undefined;
+  await page.route('**/api/lemma-state', (route) => { save = route; });
+  await knownButton(page, 'kissa').click();
+  await expect.poll(() => save).toBeTruthy();
+  await go(page, '#/dashboard');
+  await expect(page.locator('#stat-known')).toHaveText('1');
+  me.known = 2;
+  await save!.fulfill(json({ status: 'known' }));
+  await expect(page.locator('#stat-known')).toHaveText('2');
+});
+
+test('new numbers do not take a button in the deck list from under the learner', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  await knownButton(page, 'kissa').click();
+  me.hold = true;
+  me.known = 5;
+  await go(page, '#/decks');
+  const review = page.locator('#decks-list [data-open-review]').first();
+  await review.focus();
+  await me.release();
+  await expect(page.locator('#decks-list .deck-list-meta').first()).toContainText('5/10 known (50%)');
+  await expect(review).toBeFocused();
 });
 
 test('a late recount does not bring back the language the learner just left', async ({ page }) => {
@@ -192,6 +263,7 @@ test('a late recount does not bring back the language the learner just left', as
   me.hold = true;
   me.known = 2;
   await knownButton(page, 'kissa').click();
+  await go(page, '#/dashboard');
   await expect.poll(() => me.held.length).toBe(1);
 
   const estonian = page.locator('#nav-language-menu [data-lang="ET"]');
@@ -204,11 +276,28 @@ test('a late recount does not bring back the language the learner just left', as
   await expect(estonian).toHaveAttribute('aria-selected', 'true');
 });
 
+test('a language chosen in another tab does not change a review, and shows on the next page with counts', async ({ page }) => {
+  const me = await stubMe(page);
+  const review = await openReview(page);
+  me.active = 'ET';
+  await good(page).click();
+  await expect(card(page)).toHaveText('sana2');
+  await page.waitForTimeout(200);
+  expect(review.nextLang).toBe('FI');
+
+  await go(page, '#/dashboard');
+  await expect(page.locator('#dashboard-decks-list')).toContainText('Deck ET');
+  await expect(page.locator('#nav-language-menu [data-lang="ET"]')).toHaveAttribute('aria-selected', 'true');
+  await go(page, '#/review');
+  await expect.poll(() => review.nextLang).toBe('ET');
+});
+
 test('a late recount does not sign a signed-out learner back in', async ({ page }) => {
   const me = await stubMe(page);
   await openWords(page);
   me.hold = true;
   await knownButton(page, 'kissa').click();
+  await go(page, '#/dashboard');
   await expect.poll(() => me.held.length).toBe(1);
 
   await page.locator('#nav-signout').click();
@@ -227,10 +316,10 @@ test('a late recount does not replace newer numbers', async ({ page }) => {
   me.hold = true;
   me.known = 2;
   await knownButton(page, 'kissa').click();
+  await go(page, '#/vocab');
   await expect.poll(() => me.held.length).toBe(1);
 
   // Removing a known word still waits for its own, newer recount.
-  await page.evaluate(() => { location.hash = '#/vocab'; });
   me.known = 1;
   await page.getByRole('button', { name: 'Remove vesi' }).click();
   await expect.poll(() => me.held.length).toBe(2);
@@ -241,53 +330,69 @@ test('a late recount does not replace newer numbers', async ({ page }) => {
   await expect(page.locator('#vocab-stat-total')).toHaveText('1');
 });
 
-test('a failed recount keeps the learner in the review, and the next answer recounts again', async ({ page }) => {
+test('a failed recount leaves no old number on the page, and the next page asks again', async ({ page }) => {
   const me = await stubMe(page);
   await openReview(page);
   me.hold = true;
-  await good(page).click();
-  await expect.poll(() => me.held.length).toBe(1);
-  await me.held.shift()!.route.abort();
-
-  await expect(card(page)).toHaveText('sana2');
-  await page.waitForTimeout(500);
-  await expect(page.locator('#review-page')).toHaveClass(/active/);
-  await expect(page.locator('#nav-signout')).toBeVisible();
-  await expect(page.locator('#stat-known')).toHaveText('1');
-
-  me.hold = false;
   me.known = 7;
   await good(page).click();
+  await go(page, '#/dashboard');
+  await expect.poll(() => me.held.length).toBe(1);
+  await me.held.shift()!.route.abort();
+  await expect(page.locator('#dashboard-decks-list')).toContainText("Couldn't load");
+  await expect(page.locator('#stat-known')).toHaveText('-');
+  await expect(page.locator('#nav-signout')).toBeVisible();
+
+  me.hold = false;
+  await go(page, '#/decks');
+  await expect(page.locator('#decks-list .deck-list-meta')).toContainText('7/10 known');
+  await go(page, '#/dashboard');
   await expect(page.locator('#stat-known')).toHaveText('7');
 });
 
-test('a recount that says the session ended still leads to sign-in', async ({ page }) => {
+test('a session that ended between an answer and the next card leads to sign-in', async ({ page }) => {
   const me = await stubMe(page);
-  await openReview(page);
+  await openReview(page, me);
   me.signedIn = false;
   await good(page).click();
   await expect(page.locator('#signin-page')).toHaveClass(/active/);
 });
 
-test('the recount leaves the card, the deck filter and the focus alone', async ({ page }) => {
+test('a mark after the session ended says so, and the next page with counts leads to sign-in', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page, me);
+  await knownButton(page, 'kissa').click();
+  await expect(knownButton(page, 'kissa')).toHaveClass(/is-active/);
+  me.signedIn = false;
+  await knownButton(page, 'koira').click();
+  await expect(page.locator('.toast.error')).toContainText('Authentication required');
+  await expect(page.locator('#results-page')).toHaveClass(/active/);
+  await go(page, '#/dashboard');
+  await expect(page.locator('#signin-page')).toHaveClass(/active/);
+});
+
+test('a recount that lands in the review leaves the card, the deck filter and the focus alone', async ({ page }) => {
   const me = await stubMe(page);
   const review = await openReview(page);
   me.hold = true;
   me.known = 2;
   await good(page).click();
   await expect(card(page)).toHaveText('sana2');
+  await go(page, '#/dashboard');
+  await expect.poll(() => me.held.length).toBe(1);
+  await go(page, '#/review');
+  await expect(card(page)).toHaveText('sana3');
   const filter = page.locator('#review-deck-filter');
   await filter.focus();
   // Rebuilding the options would close the list under the learner's finger.
   await filter.locator('option').last().evaluate((el) => { el.id = 'same-option'; });
 
-  await expect.poll(() => me.held.length).toBe(1);
   await me.release();
   await expect(page.locator('#stat-known')).toHaveText('2');
   await expect(page.locator('#same-option')).toHaveCount(1);
   await expect(filter).toBeFocused();
-  await expect(card(page)).toHaveText('sana2');
-  expect(review.nextCalls).toBe(2);
+  await expect(card(page)).toHaveText('sana3');
+  expect(review.nextCalls).toBe(3);
 });
 
 test('a double click answers one card, once', async ({ page }) => {

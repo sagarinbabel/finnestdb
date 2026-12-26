@@ -996,6 +996,7 @@ let languagesFrom = 0;  // requests up to this one may carry a language since ch
 
 async function fetchMe(background = false, sessionOnly = false): Promise<void> {
     const asked = ++meAsked;
+    if (!sessionOnly) countsStale = false;
     try {
         const resp = await fetch(sessionOnly ? '/api/me?session=1' : '/api/me', { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(`/api/me ${resp.status}`);
@@ -1013,8 +1014,12 @@ async function fetchMe(background = false, sessionOnly = false): Promise<void> {
         if (routed) showNewCounts(state.activeLanguage !== language, firstCounts);
         else startRouting();
     } catch (err) {
-        // Nobody is waiting for a background recount: keep the last numbers.
-        if (background || asked < meShown) return;
+        if (asked < meShown) return;
+        if (background) {
+            // The last numbers are known to be out of date: say so, don't show them.
+            state.dashboard = null;
+            return;
+        }
         meShown = asked;
         // Treat any failure as anonymous; we don't want to lock people out.
         applyMeResponse({ authenticated: false, user: null });
@@ -1597,6 +1602,7 @@ function startRouting(): void {
 function renderRoute(): void {
     // The counts never came: ask again now that the learner is moving on.
     if (!recounting && missingCountsText()) void refreshDashboardSoon();
+    recountIfShown();
     let route = currentRoute();
     const deckMatch = route.match(DECK_DETAIL_RE);
     if (!deckMatch && !ROUTE_TO_PAGE[route]) route = '/';
@@ -1858,7 +1864,7 @@ function renderDashboard(): void {
         return;
     }
 
-    decksList.innerHTML = decks.map(d => {
+    setDeckList(decksList, decks.map(d => {
         const langName = d.lang === 'FI' ? 'Finnish' : d.lang === 'ET' ? 'Estonian' : escapeHtml(d.lang);
         const knownPct = d.unique > 0 ? Math.round((d.known / d.unique) * 100) : 0;
         const comprehensionPart = typeof d.comprehension_pct === 'number'
@@ -1868,7 +1874,19 @@ function renderDashboard(): void {
             <h4>${escapeHtml(d.title)}</h4>
             <p class="deck-meta">${langName} · ${d.known}/${d.unique} known (${knownPct}%) · ${d.due} due${comprehensionPart}</p>
         </a>`;
-    }).join('');
+    }).join(''));
+}
+
+// A recount often arrives just after a deck list is opened. If only its numbers
+// changed, keep the links and buttons: a click or the focus may be on one.
+function setDeckList(list: HTMLElement, html: string): void {
+    const next = document.createElement('div');
+    next.innerHTML = html;
+    const numbers = next.querySelectorAll('.deck-meta, .deck-list-meta');
+    list.querySelectorAll('.deck-meta, .deck-list-meta').forEach((el, i) => {
+        el.textContent = numbers[i]?.textContent ?? '';
+    });
+    if (list.innerHTML !== next.innerHTML) list.innerHTML = html;
 }
 
 // ── Embedded Text catalog (cold start) ─────────────────────────────────────
@@ -2057,9 +2075,21 @@ async function refreshDashboardData(options: { rerenderRoute?: boolean } = {}): 
     }
 }
 
-// The recount takes seconds on large accounts, so word and review clicks don't
-// wait for it, and neither does opening the app. One runs at a time; clicks made
-// meanwhile share the next one.
+// Word marks and review answers change the counts, but the pages they are made on
+// show none. The recount waits until a page that does is opened.
+let countsStale = false;
+function countsChanged(): void {
+    countsStale = true;
+    recountIfShown(); // the learner may have moved on while the click was saved
+}
+
+function recountIfShown(): void {
+    const shown = ['/dashboard', '/decks', '/vocab', '/languages'].includes(currentRoute());
+    if (countsStale && shown) void refreshDashboardSoon();
+}
+
+// The recount takes seconds on large accounts, so no page waits for it. One runs
+// at a time; changes made meanwhile share the next one.
 let recounting = false;
 let recountAgain = false;
 async function refreshDashboardSoon(): Promise<void> {
@@ -2264,7 +2294,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
         } else {
             state.currentLemmaStates.set(stateKey, status);
         }
-        void refreshDashboardSoon();
+        countsChanged();
         const toastMsg = status === 'known'
             ? 'Word marked known.'
             : status === 'ignored'
@@ -2328,7 +2358,7 @@ function renderMyDecksTab(): void {
     }
 
     const isAdmin = state.role === 'admin';
-    list.innerHTML = decks.map(deck => {
+    setDeckList(list, decks.map(deck => {
         const langName = deck.lang === 'FI' ? 'Finnish' : 'Estonian';
         const knownPct = deck.unique > 0 ? Math.round((deck.known / deck.unique) * 100) : 0;
         const isOwner = !deck.subscribed;
@@ -2360,7 +2390,7 @@ function renderMyDecksTab(): void {
                 ${actions.join('')}
             </div>
         </article>`;
-    }).join('');
+    }).join(''));
 }
 
 function renderOfficialDecksTab(): void {
@@ -5994,7 +6024,7 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
         state.currentLemmaStates.set(lemmaStateKey(lang, lemma, pos), 'known');
         // A known sense is no longer a study candidate.
         state.selectedSenses.delete(key);
-        void refreshDashboardSoon();
+        countsChanged();
         showToast('Meaning marked known.', 'success');
     } catch (err: any) {
         showToast(err.message || 'Failed to update word.', 'error');
@@ -7120,6 +7150,7 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
             return;
         }
         if (!resp.ok) {
+            if (resp.status === 401) void refreshDashboardSoon(); // leads to sign-in
             throw new Error(await resp.text() || 'Failed to load review card');
         }
         state.currentReviewCard = await resp.json() as ReviewCardResponse;
@@ -7139,7 +7170,7 @@ function isStrayReviewClick(): boolean {
 }
 
 async function showNextReviewCard(): Promise<void> {
-    void refreshDashboardSoon();
+    countsChanged();
     await loadNextReviewCard(false);
     if (currentRoute() === '/review') window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     nextCardAt = performance.now();
