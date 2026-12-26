@@ -396,6 +396,23 @@ test('a mark after the session ended says so, and the next page with counts lead
   await expect(page.locator('#signin-page')).toHaveClass(/active/);
 });
 
+test('a recount that says the session ended takes the word buttons away', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  await knownButton(page, 'kissa').click();
+  await expect(knownButton(page, 'kissa')).toHaveClass(/is-active/);
+  me.hold = true;
+  me.signedIn = false;
+  await go(page, '#/dashboard');
+  await expect.poll(() => me.held.length).toBe(1);
+  await go(page, '#/results');
+  await expect(knownButton(page, 'koira')).toBeVisible();
+  await me.release();
+  // Results stay readable signed out, but a mark could no longer be saved.
+  await expect(page.locator('#word-table-body .word-pill-known')).toHaveCount(0);
+  await expect(page.locator('#word-table-body tr', { hasText: 'koira' })).toBeVisible();
+});
+
 test('a recount that lands in the review leaves the card, the deck filter and the focus alone', async ({ page }) => {
   const me = await stubMe(page);
   const review = await openReview(page);
