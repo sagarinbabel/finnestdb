@@ -3167,15 +3167,9 @@ func (d *DB) CountDueCards(userID int64) (int, error) {
 }
 
 func (d *DB) CountNewCards(userID int64) (int, error) {
-	remaining, err := d.remainingNewCardsToday(userID)
-	if err != nil {
-		return 0, err
-	}
-	// The result is capped at today's remaining allowance, so stop counting there.
 	var count int
-	err = d.db.QueryRow(
-		`SELECT COUNT(*) FROM (
-		 SELECT 1
+	err := d.db.QueryRow(
+		`SELECT COUNT(*)
 		   FROM cards c
 		   JOIN card_state cs ON cs.card_id = c.id
 		  WHERE c.user_id = ?
@@ -3189,11 +3183,20 @@ func (d *DB) CountNewCards(userID int64) (int, error) {
 		        SELECT 1 FROM user_ignored_lemmas ui
 		         WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
 		    )
-		    AND NOT `+suppressedCardPredicate("c")+`
-		  LIMIT ?)`,
-		userID, remaining,
+		    AND NOT `+suppressedCardPredicate("c"),
+		userID,
 	).Scan(&count)
-	return count, err
+	if err != nil {
+		return 0, err
+	}
+	remaining, err := d.remainingNewCardsToday(userID)
+	if err != nil {
+		return 0, err
+	}
+	if count > remaining {
+		count = remaining
+	}
+	return count, nil
 }
 
 func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*ReviewCard, error) {
@@ -4657,18 +4660,15 @@ func (d *DB) remainingNewCardsToday(userID int64) (int, error) {
 		return 0, err
 	}
 
-	// introduced_at is always sqliteTime text (UTC), so today is a plain text
-	// range. CROSS JOIN starts from idx_card_state_introduced_at, which reads
-	// today's introductions instead of every card the user has.
 	var introducedToday int
 	err = d.db.QueryRow(
 		`SELECT COUNT(*)
-		   FROM card_state cs
-	 CROSS JOIN cards c ON c.id = cs.card_id
+		   FROM cards c
+		   JOIN card_state cs ON cs.card_id = c.id
 		  WHERE c.user_id = ?
 		    AND c.mwe_id IS NULL
-		    AND cs.introduced_at >= date(CURRENT_TIMESTAMP)
-		    AND cs.introduced_at < date(CURRENT_TIMESTAMP, '+1 day')`,
+		    AND cs.introduced_at IS NOT NULL
+		    AND date(cs.introduced_at) = date(CURRENT_TIMESTAMP)`,
 		userID,
 	).Scan(&introducedToday)
 	if err != nil {

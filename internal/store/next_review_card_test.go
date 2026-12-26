@@ -15,57 +15,9 @@ import (
 )
 
 // GetNextReviewCard picks a card first and only then looks up its example
-// sentence and deck title. The old... functions below are the queries as they
-// were before that change, kept as the reference: the learner must get the same
-// card, with the same fields, in the same order.
-
-func oldRemainingNewCardsToday(t *testing.T, db *DB, userID int64) int {
-	t.Helper()
-	newPerDay, err := db.userNewCardsPerDay(userID)
-	if err != nil {
-		t.Fatalf("userNewCardsPerDay: %v", err)
-	}
-	var introducedToday int
-	if err := db.db.QueryRow(
-		`SELECT COUNT(*)
-		   FROM cards c
-		   JOIN card_state cs ON cs.card_id = c.id
-		  WHERE c.user_id = ?
-		    AND c.mwe_id IS NULL
-		    AND cs.introduced_at IS NOT NULL
-		    AND date(cs.introduced_at) = date(CURRENT_TIMESTAMP)`,
-		userID,
-	).Scan(&introducedToday); err != nil {
-		t.Fatalf("old introduced-today count: %v", err)
-	}
-	return max(newPerDay-introducedToday, 0)
-}
-
-func oldCountNewCards(t *testing.T, db *DB, userID int64) int {
-	t.Helper()
-	var count int
-	if err := db.db.QueryRow(
-		`SELECT COUNT(*)
-		   FROM cards c
-		   JOIN card_state cs ON cs.card_id = c.id
-		  WHERE c.user_id = ?
-		    AND c.mwe_id IS NULL
-		    AND cs.last_answer_at IS NULL
-		    AND NOT EXISTS (
-		        SELECT 1 FROM user_known_lemmas uk
-		         WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos
-		    )
-		    AND NOT EXISTS (
-		        SELECT 1 FROM user_ignored_lemmas ui
-		         WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
-		    )
-		    AND NOT `+suppressedCardPredicate("c"),
-		userID,
-	).Scan(&count); err != nil {
-		t.Fatalf("old new-card count: %v", err)
-	}
-	return min(count, oldRemainingNewCardsToday(t, db, userID))
-}
+// sentence and deck title. The old... functions below are the query as it was
+// before that change, kept as the reference: the learner must get the same card,
+// with the same fields, in the same order.
 
 func oldNextReviewCardQuery(userID int64, deckID *int64, lang string, remainingNewCards int) (string, []any) {
 	deckFilter, deckOccurrenceFilter, newCardFilter, langFilter := "", "", "", ""
@@ -147,7 +99,7 @@ func oldNextReviewCardQuery(userID int64, deckID *int64, lang string, remainingN
 // nil when nothing is due.
 func oldNextReviewCard(t *testing.T, db *DB, userID int64, deckID *int64, lang string) *ReviewCard {
 	t.Helper()
-	query, args := oldNextReviewCardQuery(userID, deckID, lang, oldRemainingNewCardsToday(t, db, userID))
+	query, args := oldNextReviewCardQuery(userID, deckID, lang, mustInt(t, db.remainingNewCardsToday, userID))
 	var card ReviewCard
 	err := db.db.QueryRow(query, args...).Scan(
 		&card.CardID, &card.Lang, &card.Surface, &card.Lemma, &card.POS,
@@ -338,7 +290,7 @@ func seedRandomReviewData(t *testing.T, db *DB, rnd *rand.Rand) (users, decks []
 }
 
 // TestNextReviewCardMatchesOldQuery plays random review sessions and checks
-// every step against the old queries, for every deck and language filter.
+// every step against the old query, for every deck and language filter.
 func TestNextReviewCardMatchesOldQuery(t *testing.T) {
 	var cards, none, withExample, limitReached, limitOpen int
 	for seed := int64(1); seed <= 6; seed++ {
@@ -350,14 +302,7 @@ func TestNextReviewCardMatchesOldQuery(t *testing.T) {
 			user := users[step%len(users)]
 			var next *ReviewCard
 			withinOneUTCDay(t, func() error {
-				if got, want := mustInt(t, db.CountNewCards, user), oldCountNewCards(t, db, user); got != want {
-					return fmt.Errorf("seed %d step %d user %d: CountNewCards = %d, old query says %d", seed, step, user, got, want)
-				}
-				remaining := oldRemainingNewCardsToday(t, db, user)
-				if got := mustInt(t, db.remainingNewCardsToday, user); got != remaining {
-					return fmt.Errorf("seed %d step %d user %d: remainingNewCardsToday = %d, old query says %d", seed, step, user, got, remaining)
-				}
-				if remaining == 0 {
+				if mustInt(t, db.remainingNewCardsToday, user) == 0 {
 					limitReached++
 				} else {
 					limitOpen++
@@ -433,63 +378,6 @@ func mustInt(t *testing.T, fn func(int64) (int, error), userID int64) int {
 		t.Fatal(err)
 	}
 	return n
-}
-
-// TestIntroducedTodayMatchesOldDateComparison checks the edges of the UTC day.
-// The range compares text, which equals the old date() comparison only while
-// introduced_at is stored as sqliteTime writes it, so that is pinned too.
-func TestIntroducedTodayMatchesOldDateComparison(t *testing.T) {
-	db := newFileTestDB(t)
-	user := createTestUser(t, db, "midnight@example.test")
-	setNewPerDay(t, db, user.ID, 5)
-	card, err := db.EnsureCard(user.ID, "FI", "talo", "talo", "NOUN")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	withinOneUTCDay(t, func() error {
-		midnight := time.Now().UTC().Truncate(24 * time.Hour)
-		for _, tc := range []struct {
-			at    time.Time
-			today bool
-		}{
-			{midnight.AddDate(-1, 0, 0), false},
-			{midnight.AddDate(0, 0, -1), false},
-			{midnight.Add(-time.Second), false},
-			{midnight, true},
-			{midnight.Add(time.Second), true},
-			{midnight.Add(24*time.Hour - time.Second), true},
-			{midnight.Add(24 * time.Hour), false},
-			{midnight.AddDate(0, 0, 2), false},
-			// The same instants seen from far-away clocks.
-			{midnight.In(time.FixedZone("", 14*3600)), true},
-			{midnight.Add(-time.Second).In(time.FixedZone("", 14*3600)), false},
-			{midnight.Add(24*time.Hour - time.Second).In(time.FixedZone("", -12*3600)), true},
-		} {
-			mustExec(t, db, `UPDATE card_state SET fsrs_json = NULL, next_due = NULL, last_answer_at = NULL, introduced_at = NULL WHERE card_id = ?`, card)
-			if err := db.recordReviewAnswerAt(user.ID, card, "good", tc.at, true); err != nil {
-				t.Fatal(err)
-			}
-			var stored string
-			if err := db.db.QueryRow(
-				`SELECT typeof(introduced_at) || ' ' || introduced_at FROM card_state WHERE card_id = ?`, card,
-			).Scan(&stored); err != nil {
-				t.Fatal(err)
-			}
-			if want := "text " + tc.at.UTC().Format("2006-01-02 15:04:05"); stored != want {
-				t.Fatalf("introduced_at stored as %q, want %q: the text range needs this format", stored, want)
-			}
-			want := 5
-			if tc.today {
-				want = 4
-			}
-			got, old := mustInt(t, db.remainingNewCardsToday, user.ID), oldRemainingNewCardsToday(t, db, user.ID)
-			if got != want || old != want {
-				return fmt.Errorf("introduced at %v: remaining = %d, old query %d, want %d", tc.at, got, old, want)
-			}
-		}
-		return nil
-	})
 }
 
 // recorder opens SQLite connections that keep the queries sent through them and
@@ -650,23 +538,18 @@ func TestNextReviewCardLooksUpOnlyTheChosenCard(t *testing.T) {
 			if _, err := db.GetNextReviewCard(user.ID, deck, lang); err != nil {
 				t.Fatal(err)
 			}
-			var sawPick, sawIntroduced bool
+			sawPick := false
 			for _, q := range rec.queries {
-				switch {
-				case strings.Contains(q.sql, "next_due"):
-					sawPick = true
-					if reason := slowPlanReason(queryPlan(t, db, q)); reason != "" {
-						t.Errorf("deck %v lang %q: %s", deck != nil, lang, reason)
-					}
-				case strings.Contains(q.sql, "introduced_at"):
-					sawIntroduced = true
-					if first := queryPlan(t, db, q)[0].detail; !strings.Contains(first, "idx_card_state_introduced_at (introduced_at>? AND introduced_at<?)") {
-						t.Errorf("today's introductions are not found through their index: %s", first)
-					}
+				if !strings.Contains(q.sql, "next_due") {
+					continue
+				}
+				sawPick = true
+				if reason := slowPlanReason(queryPlan(t, db, q)); reason != "" {
+					t.Errorf("deck %v lang %q: %s", deck != nil, lang, reason)
 				}
 			}
-			if !sawPick || !sawIntroduced {
-				t.Fatalf("expected queries not seen: pick %v, introduced today %v", sawPick, sawIntroduced)
+			if !sawPick {
+				t.Fatal("the next-card query was not seen")
 			}
 			oldSQL, oldArgs := oldNextReviewCardQuery(user.ID, deck, lang, 1)
 			if slowPlanReason(queryPlan(t, db, recordedQuery{oldSQL, oldArgs})) == "" {
