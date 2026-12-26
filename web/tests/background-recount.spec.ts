@@ -269,6 +269,32 @@ test('a recount that says the session ended still leads to sign-in', async ({ pa
   await expect(page.locator('#signin-page')).toHaveClass(/active/);
 });
 
+test('a recount that says the session ended takes the word buttons away', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  me.signedIn = false;
+  await knownButton(page, 'kissa').click();
+  // Results stay readable signed out, but a mark could no longer be saved.
+  await expect(page.locator('#word-table-body .word-pill-known')).toHaveCount(0);
+  await expect(page.locator('#word-table-body tr', { hasText: 'koira' })).toBeVisible();
+});
+
+test('a recount that says the session ended takes the buttons out of the open reading popover', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  await page.locator('#results-tab-read').click();
+  await page.locator('.read-token', { hasText: 'kissa' }).click();
+  const popover = page.locator('#read-popover');
+  me.hold = true;
+  me.signedIn = false;
+  await popover.locator('[data-read-action="known"]').click();
+  await expect(popover.locator('[data-read-action="known"]')).toHaveText('Known');
+  await expect.poll(() => me.held.length).toBe(1);
+  await me.release();
+  await expect(popover.locator('[data-read-action]')).toHaveCount(0);
+  await expect(popover).toContainText('Create an account');
+});
+
 test('the recount leaves the card, the deck filter and the focus alone', async ({ page }) => {
   const me = await stubMe(page);
   const review = await openReview(page);
