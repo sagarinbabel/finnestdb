@@ -521,8 +521,10 @@ function currentLemmaState(lemma, pos) {
         return undefined;
     return state.currentLemmaStates.get(lemmaStateKey(lang, lemma, pos));
 }
+// One shared collator: localeCompare sets one up again for every comparison.
+const baseCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 function compareStrings(a, b) {
-    return a.localeCompare(b, undefined, { sensitivity: 'base' });
+    return baseCollator.compare(a, b);
 }
 function setParseButtonsDisabled(disabled) {
     document.querySelectorAll('.btn-parse').forEach(btn => {
@@ -1139,11 +1141,12 @@ function renderRoute() {
         return;
     }
     if (deckMatch) {
-        // Deck detail reuses the results page.
+        // Deck detail reuses the results page. Load first: that clears the last
+        // deck's rows, which showPage would otherwise lay out just to drop them.
+        void loadDeckDetail(Number(deckMatch[1]));
         showPage('results-page');
         setActiveNavLink('/decks');
         closeMobileNav();
-        void loadDeckDetail(Number(deckMatch[1]));
         return;
     }
     showPage(ROUTE_TO_PAGE[route]);
@@ -4775,8 +4778,8 @@ function renderCoverageReveal(data, animate = true) {
     // Deck-detail view has its own comprehension panel; the reveal is for the
     // fresh-parse moment (inspect / landing). No mass means nothing honest to
     // show. Hide in both cases.
-    const model = computeCoverageReveal(data);
-    if (state.currentContext === 'deck' || model.totalMass === 0) {
+    const model = state.currentContext === 'deck' ? null : computeCoverageReveal(data);
+    if (!model || model.totalMass === 0) {
         host.classList.add('hidden');
         host.innerHTML = '';
         return;
@@ -5075,10 +5078,26 @@ function wordStateButton(lang, lemma, pos, target) {
                     aria-label="${tooltip}"
                     ${attrs}>${trashIcon}</button>`;
 }
+// A big deck's rows are added in slices: the first ones show at once and the
+// page stays usable meanwhile. Every slice makes the browser lay out the whole
+// table again, so smaller slices take longer in total.
+const FIRST_ROWS = 60;
+const ROWS_PER_SLICE = 300;
+// finishTable adds all rows still missing, for things that need every row.
+let finishTable = () => { };
+// The page loses focus when the browser's find bar opens, by key or by menu.
+for (const event of ['blur', 'beforeprint', 'copy']) {
+    window.addEventListener(event, () => finishTable());
+}
+window.addEventListener('keydown', e => {
+    if (e.key === 'End' || (e.metaKey && e.key === 'ArrowDown'))
+        finishTable();
+});
 function renderResultsTable(data) {
     const tbody = document.getElementById('word-table-body');
+    const table = document.getElementById('word-table');
     const help = document.getElementById('results-help');
-    if (!tbody || !help)
+    if (!tbody || !table || !help)
         return;
     const baseWords = data.words.map((word, index) => ({ ...word, originalIndex: index }));
     const filteredWords = filterWords(baseWords, state.currentPOSFilter);
@@ -5093,7 +5112,7 @@ function renderResultsTable(data) {
     // a removed-then-replaced element, so we hide explicitly to avoid a
     // stuck tooltip when the user hasn't moved the mouse.
     hidePortalTooltip();
-    tbody.innerHTML = sortedWords.map((w, index) => {
+    const rowHtml = (w, index) => {
         const grammarBadge = w.grammar_label
             ? `<span class="grammar-badge">${escapeHtml(w.grammar_label)}</span>`
             : '';
@@ -5156,10 +5175,52 @@ function renderResultsTable(data) {
             <td class="col-count">${w.count}</td>
             ${actionCell}
         </tr>${ambPanels}`;
-    }).join('');
+    };
+    let added = 0;
+    const addRows = (count) => {
+        const part = document.createElement('template');
+        part.innerHTML = sortedWords.slice(added, added + count).map((w, i) => rowHtml(w, added + i)).join('');
+        added = Math.min(added + count, sortedWords.length);
+        wireRows(part.content, data);
+        tbody.append(part.content);
+    };
+    // Empty space stands in for the missing rows, so the scrollbar is about as
+    // long as it will be in the end.
+    const leaveSpace = (rowHeight) => {
+        table.style.marginBottom = `${(sortedWords.length - added) * rowHeight}px`;
+    };
+    // Someone who has scrolled down keeps their place: the first rows reach at
+    // least as far as the old ones on and above the screen.
+    const seen = Array.from(tbody.children).filter(row => {
+        const { top, height } = row.getBoundingClientRect();
+        return height > 0 && top < window.innerHeight;
+    }).length;
+    tbody.innerHTML = '';
+    addRows(seen + FIRST_ROWS);
+    leaveSpace(tbody.offsetHeight / (added || 1));
+    const firstRow = tbody.firstElementChild;
+    const fill = (count) => {
+        if (!tbody.firstChild)
+            table.style.marginBottom = '';
+        // Done, or these rows were cleared or redrawn meanwhile.
+        if (added === sortedWords.length || !firstRow?.isConnected)
+            return;
+        const rowHeight = tbody.offsetHeight / added;
+        addRows(count);
+        leaveSpace(rowHeight);
+        fillAfterPaint();
+    };
+    const fillAfterPaint = () => {
+        requestAnimationFrame(() => setTimeout(fill, 0, ROWS_PER_SLICE));
+    };
+    finishTable = () => fill(Infinity);
+    fillAfterPaint();
     updateSortButtons();
     updatePOSFilterButtons();
-    tbody.querySelectorAll('.word-pill, .word-icon-btn').forEach(btn => {
+}
+// wireRows attaches the click handlers to newly built rows.
+function wireRows(rows, data) {
+    rows.querySelectorAll('.word-pill, .word-icon-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const status = btn.dataset.lemmaStatus;
             const lemma = btn.dataset.lemma || '';
@@ -5169,10 +5230,9 @@ function renderResultsTable(data) {
             }
         });
     });
-    tbody.querySelectorAll('.example-toggle').forEach(btn => {
+    rows.querySelectorAll('.example-toggle').forEach(btn => {
         btn.addEventListener('click', () => {
-            const key = btn.dataset.exampleToggle || '';
-            const example = tbody.querySelector(`.example-text[data-example-text="${key}"]`);
+            const example = btn.closest('td')?.querySelector('.example-text');
             if (!example)
                 return;
             const willOpen = example.classList.contains('hidden');
@@ -5195,7 +5255,7 @@ function renderResultsTable(data) {
         });
     });
     // Wire up newly-rendered correction buttons
-    tbody.querySelectorAll('.correction-btn').forEach(btn => {
+    rows.querySelectorAll('.correction-btn').forEach(btn => {
         btn.addEventListener('click', () => openCorrectionModal({
             lemma: btn.dataset.lemma || '',
             pos: btn.dataset.pos || '',
@@ -5204,7 +5264,7 @@ function renderResultsTable(data) {
             original_grammar_label: btn.dataset.grammar || '',
         }));
     });
-    wireAmbiguityControls(tbody, data);
+    wireAmbiguityControls(rows, data);
 }
 // refreshWordInTable shows one word's new state by updating its own buttons.
 // Rebuilding the table for one word takes about a second on a big deck. No
@@ -5237,8 +5297,8 @@ function refreshWordInTable(data, lemma, pos) {
 // wireAmbiguityControls attaches the chip-toggle and per-candidate action
 // handlers for the Multiple-possible-meanings flow. Re-run on every table
 // render because innerHTML replacement drops listeners.
-function wireAmbiguityControls(tbody, data) {
-    tbody.querySelectorAll('.ambiguity-chip').forEach(btn => {
+function wireAmbiguityControls(root, data) {
+    root.querySelectorAll('.ambiguity-chip').forEach(btn => {
         btn.addEventListener('click', () => {
             const surface = btn.dataset.ambiguityChip || '';
             if (!surface)
@@ -5252,7 +5312,7 @@ function wireAmbiguityControls(tbody, data) {
             renderResultsTable(data);
         });
     });
-    tbody.querySelectorAll('[data-ambiguity-action]').forEach(btn => {
+    root.querySelectorAll('[data-ambiguity-action]').forEach(btn => {
         btn.addEventListener('click', () => {
             const action = btn.dataset.ambiguityAction;
             if (action === 'flag') {

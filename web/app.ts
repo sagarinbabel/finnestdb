@@ -951,8 +951,11 @@ function currentLemmaState(lemma: string, pos: string): LemmaStateStatus | undef
     return state.currentLemmaStates.get(lemmaStateKey(lang, lemma, pos));
 }
 
+// One shared collator: localeCompare sets one up again for every comparison.
+const baseCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+
 function compareStrings(a: string, b: string): number {
-    return a.localeCompare(b, undefined, { sensitivity: 'base' });
+    return baseCollator.compare(a, b);
 }
 
 function setParseButtonsDisabled(disabled: boolean): void {
@@ -1578,11 +1581,12 @@ function renderRoute(): void {
     }
 
     if (deckMatch) {
-        // Deck detail reuses the results page.
+        // Deck detail reuses the results page. Load first: that clears the last
+        // deck's rows, which showPage would otherwise lay out just to drop them.
+        void loadDeckDetail(Number(deckMatch[1]));
         showPage('results-page');
         setActiveNavLink('/decks');
         closeMobileNav();
-        void loadDeckDetail(Number(deckMatch[1]));
         return;
     }
 
@@ -5421,8 +5425,8 @@ function renderCoverageReveal(data: ParseResponse, animate = true): void {
     // Deck-detail view has its own comprehension panel; the reveal is for the
     // fresh-parse moment (inspect / landing). No mass means nothing honest to
     // show. Hide in both cases.
-    const model = computeCoverageReveal(data);
-    if (state.currentContext === 'deck' || model.totalMass === 0) {
+    const model = state.currentContext === 'deck' ? null : computeCoverageReveal(data);
+    if (!model || model.totalMass === 0) {
         host.classList.add('hidden');
         host.innerHTML = '';
         return;
@@ -5722,10 +5726,27 @@ function wordStateButton(lang: string, lemma: string, pos: string, target: Lemma
                     ${attrs}>${trashIcon}</button>`;
 }
 
+// A big deck's rows are added in slices: the first ones show at once and the
+// page stays usable meanwhile. Every slice makes the browser lay out the whole
+// table again, so smaller slices take longer in total.
+const FIRST_ROWS = 60;
+const ROWS_PER_SLICE = 300;
+
+// finishTable adds all rows still missing, for things that need every row.
+let finishTable = (): void => {};
+// The page loses focus when the browser's find bar opens, by key or by menu.
+for (const event of ['blur', 'beforeprint', 'copy']) {
+    window.addEventListener(event, () => finishTable());
+}
+window.addEventListener('keydown', e => {
+    if (e.key === 'End' || (e.metaKey && e.key === 'ArrowDown')) finishTable();
+});
+
 function renderResultsTable(data: ParseResponse): void {
     const tbody = document.getElementById('word-table-body');
+    const table = document.getElementById('word-table');
     const help  = document.getElementById('results-help');
-    if (!tbody || !help) return;
+    if (!tbody || !table || !help) return;
 
     const baseWords = data.words.map((word, index) => ({ ...word, originalIndex: index }));
     const filteredWords = filterWords(baseWords, state.currentPOSFilter);
@@ -5743,7 +5764,7 @@ function renderResultsTable(data: ParseResponse): void {
     // stuck tooltip when the user hasn't moved the mouse.
     hidePortalTooltip();
 
-    tbody.innerHTML = sortedWords.map((w, index) => {
+    const rowHtml = (w: DisplayWordEntry, index: number): string => {
         const grammarBadge = w.grammar_label
             ? `<span class="grammar-badge">${escapeHtml(w.grammar_label)}</span>`
             : '';
@@ -5811,12 +5832,55 @@ function renderResultsTable(data: ParseResponse): void {
             <td class="col-count">${w.count}</td>
             ${actionCell}
         </tr>${ambPanels}`;
-    }).join('');
+    };
+
+    let added = 0;
+    const addRows = (count: number): void => {
+        const part = document.createElement('template');
+        part.innerHTML = sortedWords.slice(added, added + count).map((w, i) => rowHtml(w, added + i)).join('');
+        added = Math.min(added + count, sortedWords.length);
+        wireRows(part.content, data);
+        tbody.append(part.content);
+    };
+    // Empty space stands in for the missing rows, so the scrollbar is about as
+    // long as it will be in the end.
+    const leaveSpace = (rowHeight: number): void => {
+        table.style.marginBottom = `${(sortedWords.length - added) * rowHeight}px`;
+    };
+
+    // Someone who has scrolled down keeps their place: the first rows reach at
+    // least as far as the old ones on and above the screen.
+    const seen = Array.from(tbody.children).filter(row => {
+        const { top, height } = row.getBoundingClientRect();
+        return height > 0 && top < window.innerHeight;
+    }).length;
+    tbody.innerHTML = '';
+    addRows(seen + FIRST_ROWS);
+    leaveSpace(tbody.offsetHeight / (added || 1));
+
+    const firstRow = tbody.firstElementChild;
+    const fill = (count: number): void => {
+        if (!tbody.firstChild) table.style.marginBottom = '';
+        // Done, or these rows were cleared or redrawn meanwhile.
+        if (added === sortedWords.length || !firstRow?.isConnected) return;
+        const rowHeight = tbody.offsetHeight / added;
+        addRows(count);
+        leaveSpace(rowHeight);
+        fillAfterPaint();
+    };
+    const fillAfterPaint = (): void => {
+        requestAnimationFrame(() => setTimeout(fill, 0, ROWS_PER_SLICE));
+    };
+    finishTable = () => fill(Infinity);
+    fillAfterPaint();
 
     updateSortButtons();
     updatePOSFilterButtons();
+}
 
-    tbody.querySelectorAll<HTMLButtonElement>('.word-pill, .word-icon-btn').forEach(btn => {
+// wireRows attaches the click handlers to newly built rows.
+function wireRows(rows: DocumentFragment, data: ParseResponse): void {
+    rows.querySelectorAll<HTMLButtonElement>('.word-pill, .word-icon-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const status = btn.dataset.lemmaStatus as LemmaStateUpdate | undefined;
             const lemma = btn.dataset.lemma || '';
@@ -5827,10 +5891,9 @@ function renderResultsTable(data: ParseResponse): void {
         });
     });
 
-    tbody.querySelectorAll<HTMLButtonElement>('.example-toggle').forEach(btn => {
+    rows.querySelectorAll<HTMLButtonElement>('.example-toggle').forEach(btn => {
         btn.addEventListener('click', () => {
-            const key = btn.dataset.exampleToggle || '';
-            const example = tbody.querySelector<HTMLElement>(`.example-text[data-example-text="${key}"]`);
+            const example = btn.closest('td')?.querySelector<HTMLElement>('.example-text');
             if (!example) return;
             const willOpen = example.classList.contains('hidden');
             if (willOpen) {
@@ -5852,7 +5915,7 @@ function renderResultsTable(data: ParseResponse): void {
     });
 
     // Wire up newly-rendered correction buttons
-    tbody.querySelectorAll<HTMLButtonElement>('.correction-btn').forEach(btn => {
+    rows.querySelectorAll<HTMLButtonElement>('.correction-btn').forEach(btn => {
         btn.addEventListener('click', () => openCorrectionModal({
             lemma:                  btn.dataset.lemma   || '',
             pos:                    btn.dataset.pos     || '',
@@ -5862,7 +5925,7 @@ function renderResultsTable(data: ParseResponse): void {
         }));
     });
 
-    wireAmbiguityControls(tbody, data);
+    wireAmbiguityControls(rows, data);
 }
 
 // refreshWordInTable shows one word's new state by updating its own buttons.
@@ -5895,8 +5958,8 @@ function refreshWordInTable(data: ParseResponse, lemma: string, pos: string): vo
 // wireAmbiguityControls attaches the chip-toggle and per-candidate action
 // handlers for the Multiple-possible-meanings flow. Re-run on every table
 // render because innerHTML replacement drops listeners.
-function wireAmbiguityControls(tbody: HTMLElement, data: ParseResponse): void {
-    tbody.querySelectorAll<HTMLButtonElement>('.ambiguity-chip').forEach(btn => {
+function wireAmbiguityControls(root: ParentNode, data: ParseResponse): void {
+    root.querySelectorAll<HTMLButtonElement>('.ambiguity-chip').forEach(btn => {
         btn.addEventListener('click', () => {
             const surface = btn.dataset.ambiguityChip || '';
             if (!surface) return;
@@ -5909,7 +5972,7 @@ function wireAmbiguityControls(tbody: HTMLElement, data: ParseResponse): void {
         });
     });
 
-    tbody.querySelectorAll<HTMLButtonElement>('[data-ambiguity-action]').forEach(btn => {
+    root.querySelectorAll<HTMLButtonElement>('[data-ambiguity-action]').forEach(btn => {
         btn.addEventListener('click', () => {
             const action = btn.dataset.ambiguityAction;
             if (action === 'flag') {
