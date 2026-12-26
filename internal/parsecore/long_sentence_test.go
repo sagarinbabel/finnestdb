@@ -140,6 +140,32 @@ func TestLongSentencesKeepEveryTokenOnRandomText(t *testing.T) {
 	}
 }
 
+// A sentence only ends before a capital letter, so dialogue whose lines all
+// open with a dash or a quote mark comes back as one sentence even though it
+// is full of full stops.
+func TestDialogueWithLeadingMarksIsCut(t *testing.T) {
+	for name, line := range map[string]string{
+		"en dash":        "– Tule tänne heti!\n",
+		"hyphen":         "- Mihin sinä menet?\n",
+		"straight quote": "\"En tiedä vielä.\"\n",
+		"curly quote":    "”Kuka siellä on?” hän kysyi.\n",
+		"estonian quote": "„Tule siia,“ ütles ema.\n",
+		"angle quote":    "»Mennään kotiin.»\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := strings.Repeat(line, 200)
+			if cut := checkAgainstWhole(t, text); cut == 0 {
+				t.Fatal("the text never went over the limit, so nothing was tested")
+			}
+			for _, s := range toParsedSentences(analyzeForTest(t, text)) {
+				if n := utf8.RuneCountInString(s.Text); n > maxSentenceChars {
+					t.Fatalf("a piece is %d characters long", n)
+				}
+			}
+		})
+	}
+}
+
 func TestLongRunWithoutSpacesStaysWhole(t *testing.T) {
 	run := strings.Repeat("ä", 5000)
 	text := strings.TrimSpace(strings.Repeat("sana ", 300)) + " " + run + " " + strings.TrimSpace(strings.Repeat("sana ", 300))
