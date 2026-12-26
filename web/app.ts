@@ -1228,6 +1228,7 @@ function languageStatsLine(lang: string): string {
 function renderLanguagesPage(): void {
     const list = document.getElementById('languages-list');
     if (!list) return;
+    list.dataset.shows = String(state.learningLanguages);
     const learning = new Set(state.learningLanguages);
     const onlyOne = learning.size <= 1;
     const byName = (a: string, b: string) => languageName(a).localeCompare(languageName(b));
@@ -2097,7 +2098,9 @@ function showNewCounts(languageChanged: boolean, firstCounts: boolean): void {
     } else if (route === '/vocab') {
         renderVocabPage();
     } else if (route === '/languages') {
-        document.querySelectorAll<HTMLElement>('[data-stats-lang]').forEach(el => {
+        const list = document.getElementById('languages-list');
+        if (list?.dataset.shows !== String(state.learningLanguages)) renderLanguagesPage(); // changed in another tab
+        else list.querySelectorAll<HTMLElement>('[data-stats-lang]').forEach(el => {
             el.textContent = languageStatsLine(el.dataset.statsLang || '');
         });
     } else if (route === '/review' && firstCounts) {

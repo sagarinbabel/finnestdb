@@ -115,6 +115,18 @@ test('counts lost before the page knows who is signed in are asked for again', a
   await expect(page.locator('#languages-list .language-row-sub').first()).toContainText('1,234 known words');
 });
 
+test('a studying language added in another tab since the page opened gets its own buttons', async ({ page }) => {
+  const held = await holdMe(page);
+  await page.goto('/#/languages');
+  await answer(held.sessions, { ...session, languages: { ...session.languages, learning: ['FI'] } });
+  const remove = page.locator('#languages-list [data-studying="1"]');
+  await expect(remove).toHaveCount(1);
+  await expect(remove).toBeDisabled(); // the only language can't be removed
+  await answer(held.counts, full);
+  await expect(remove).toHaveCount(2);
+  await expect(remove.first()).toBeEnabled();
+});
+
 test('the vocabulary page shows no false zero while the counts are on their way', async ({ page }) => {
   const held = await open(page, '#/vocab');
   await expect(page.locator('#known-words-empty')).toBeVisible(); // its own list has landed
