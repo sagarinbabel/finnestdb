@@ -1068,10 +1068,21 @@ func EnsureDictionarySourceColumns(db *sql.DB) error {
 // re-applying is a no-op.
 func BackfillLegacyKaikkiProvenance(db *sql.DB) error {
 	const legacyKaikkiPriority = 10
+	const unlabelled = `WHERE lang IN ('FI','ET') AND (source IS NULL OR source = '') AND source_priority = 0`
 	for _, table := range []string{"lemmas", "forms"} {
+		// Look before writing: an UPDATE holds the write lock for its whole
+		// scan even when it matches nothing, and forms has millions of rows,
+		// so every save in a running server would wait for it.
+		var one int
+		err := db.QueryRow(`SELECT 1 FROM ` + table + ` ` + unlabelled + ` LIMIT 1`).Scan(&one)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("check %s provenance: %w", table, err)
+		}
 		if _, err := db.Exec(
-			`UPDATE `+table+` SET source = 'kaikki', source_priority = ? `+
-				`WHERE lang IN ('FI','ET') AND (source IS NULL OR source = '') AND source_priority = 0`,
+			`UPDATE `+table+` SET source = 'kaikki', source_priority = ? `+unlabelled,
 			legacyKaikkiPriority,
 		); err != nil {
 			return fmt.Errorf("backfill %s provenance: %w", table, err)
