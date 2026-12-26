@@ -1,10 +1,14 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	sqlite3 "github.com/mattn/go-sqlite3"
 )
 
 // historyPlan returns SQLite's plan for the query ListUserParseSessions runs.
@@ -50,7 +54,9 @@ func assertHistoryCountsUseIndexes(t *testing.T, db *DB) {
 
 func dropHistoryIndexes(t *testing.T, db *DB) {
 	t.Helper()
-	for _, index := range []string{"idx_decks_parse_session_user", "idx_parse_feedback_session_user"} {
+	for _, index := range []string{
+		"idx_decks_parse_session_user", "idx_parse_feedback_session_user", "idx_parse_sessions_user_created",
+	} {
 		if _, err := db.db.Exec(`DROP INDEX ` + index); err != nil {
 			t.Fatal(err)
 		}
@@ -197,5 +203,169 @@ func TestHistoryIndexesKeepDeckOrder(t *testing.T) {
 	}
 	if found != want[0] {
 		t.Errorf("FindOfficialDeckByTitle = %d, want the oldest, %d", found, want[0])
+	}
+}
+
+// The list is one user's newest texts. Reading them must not cost more because
+// other users saved texts, and needs no sort.
+func TestHistoryListReadsOnlyItsOwner(t *testing.T) {
+	plan := historyPlan(t, invariantTestDB(t))
+	found, sorted := false, false
+	for _, step := range plan {
+		found = found || strings.HasPrefix(step, "SEARCH ps ") && strings.Contains(step, "user_id=?")
+		sorted = sorted || strings.Contains(step, "TEMP B-TREE")
+	}
+	if !found || sorted {
+		t.Errorf("the History list searches by owner: %v, sorts: %v; want true, false\nplan:\n%s",
+			found, sorted, strings.Join(plan, "\n"))
+	}
+}
+
+// Texts saved in the same second come newest id first, whichever way SQLite
+// finds them.
+func TestHistoryListOrder(t *testing.T) {
+	db := invariantTestDB(t)
+	anna := createTestUser(t, db, "anna@example.com")
+	bert := createTestUser(t, db, "bert@example.com")
+	var ids []int64
+	for _, second := range []string{"02", "01", "02", "03", "01", "02"} {
+		for _, u := range []*User{anna, bert} {
+			id, err := db.CreateParseSession(&u.ID, "FI", ParserCustom, "Koira juoksi.", 2, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.db.Exec(`UPDATE parse_sessions SET created_at = ? WHERE id = ?`,
+				"2026-01-01 10:00:"+second, id); err != nil {
+				t.Fatal(err)
+			}
+			if u == anna {
+				ids = append(ids, id)
+			}
+		}
+	}
+	want := []int64{ids[3], ids[5], ids[2], ids[0], ids[4], ids[1]}
+	check := func(when string) {
+		t.Helper()
+		items, err := db.ListUserParseSessions(anna.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, item := range items {
+			got = append(got, item.ID)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: order = %v, want %v", when, got, want)
+		}
+	}
+	check("with indexes")
+	dropHistoryIndexes(t, db)
+	check("without indexes")
+}
+
+// The preview is the first 240 characters with line breaks shown as spaces.
+// Cutting before replacing must give what replacing before cutting gave, also
+// where the cut falls inside a line break or next to bytes that are not text.
+func TestHistoryPreviewOnAwkwardTexts(t *testing.T) {
+	db := invariantTestDB(t)
+	u := createTestUser(t, db, "anna@example.com")
+	a := func(n int) string { return strings.Repeat("a", n) }
+	texts := map[string]string{
+		"empty":                       "",
+		"one line break":              "\n",
+		"only line breaks":            strings.Repeat("\r\n", 300),
+		"exactly 240":                 a(240),
+		"CR is 240th, LF is 241st":    a(239) + "\r\nb",
+		"LF is 240th":                 a(238) + "\r\nb",
+		"CR LF just after the cut":    a(240) + "\r\nb",
+		"line break every other sign": strings.Repeat("a\n", 300),
+		"two-byte letters at the cut": a(239) + "ÄÖÕäöõ",
+		"two-byte letters throughout": strings.Repeat("Äiti söi õuna.\r\n", 40),
+		"emoji at the cut":            a(239) + "\U0001F600\U0001F600",
+		"joined emoji at the cut":     a(238) + "\U0001F469\u200D\U0001F467 b",
+		"accent cut from its letter":  a(239) + "e\u0301 b",
+		"invalid bytes":               "\xff\xfe a\n\xc3",
+		"invalid bytes at the cut":    a(239) + "\xc3\n\xf0\x9f\r" + a(9),
+		"stray tail bytes at the cut": a(239) + "\x80\x80\n\x80b",
+		"NUL first":                   "\x00a\nb",
+		"NUL before the cut":          a(100) + "\n\x00\n" + a(300),
+		"NUL at the cut":              a(239) + "\x00\n" + a(9),
+	}
+	names := map[int64]string{}
+	for name, text := range texts {
+		id, err := db.CreateParseSession(&u.ID, "FI", ParserCustom, text, 1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[id] = name
+	}
+
+	check := func(purged bool) {
+		t.Helper()
+		items, err := db.ListUserParseSessions(u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != len(texts) {
+			t.Fatalf("listed %d texts, want %d", len(items), len(texts))
+		}
+		for _, item := range items {
+			want := "(source text purged)"
+			if name := names[item.ID]; !purged && name != "empty" {
+				if err := db.db.QueryRow(`
+					SELECT substr(replace(replace(source_text, char(10), ' '), char(13), ' '), 1, 240)
+					  FROM parse_sessions WHERE id = ?`, item.ID).Scan(&want); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if item.SourcePreview != want {
+				t.Errorf("%s (purged: %v): preview = %q, want %q", names[item.ID], purged, item.SourcePreview, want)
+			}
+		}
+	}
+	check(false)
+	if _, err := db.PurgeParseSessionSourceText(time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
+// A saved text can be a book. With the cut on the outside, SQLite rewrites all
+// of it to show 240 characters, so this counts what replace() is given.
+func TestHistoryPreviewCutsBeforeReplacing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "long.db")
+	db, err := NewDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := createTestUser(t, db, "anna@example.com")
+	if _, err := db.CreateParseSession(&u.ID, "FI", ParserCustom, strings.Repeat("Koira.\r\n", 10000), 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	calls, longest := 0, 0
+	driver := "sqlite3 counting replace " + path // a name can be registered only once per process
+	sql.Register(driver, &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error {
+		return c.RegisterFunc("replace", func(s, from, to string) string {
+			calls++
+			longest = max(longest, len(s))
+			return strings.ReplaceAll(s, from, to)
+		}, true)
+	}})
+	counting, err := sql.Open(driver, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer counting.Close()
+	items, err := (&DB{db: counting}).ListUserParseSessions(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || calls == 0 {
+		t.Fatalf("listed %d texts with %d calls to replace(); the test no longer measures the preview", len(items), calls)
+	}
+	if longest > 240 {
+		t.Errorf("replace() was given %d characters for a preview of 240; cut the text before replacing", longest)
 	}
 }

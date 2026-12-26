@@ -880,6 +880,11 @@ func (d *DB) initSchema() error {
 	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_parse_feedback_session_user ON parse_feedback(parse_session_id, user_id)`); err != nil {
 		return err
 	}
+	// The list itself: one user's saved texts, newest first. Without it every
+	// user's saved texts are read and one user's are sorted.
+	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_parse_sessions_user_created ON parse_sessions(user_id, created_at DESC, id DESC)`); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -3693,7 +3698,9 @@ const listUserParseSessionsQuery = `
 		 SELECT ps.id, ps.lang, ps.parser,
 		        CASE
 		          WHEN ps.source_text = '' THEN '(source text purged)'
-		          ELSE substr(replace(replace(ps.source_text, char(10), ' '), char(13), ' '), 1, 240)
+		          -- Cut first: replace() on the outside rewrites the whole text, which
+		          -- can be a book, to show its first line or two.
+		          ELSE replace(replace(substr(ps.source_text, 1, 240), char(10), ' '), char(13), ' ')
 		        END,
 		        -- Raw (newline-preserving) head of the source text, just for title
 		        -- derivation: DeriveTitle finds "the first line" itself, so unlike
