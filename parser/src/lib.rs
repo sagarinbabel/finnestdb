@@ -171,32 +171,19 @@ fn is_all_digits(s: &str) -> bool {
 ///
 /// Returns `Some([left, "-", right])` on a split, `None` otherwise.
 fn try_split_numeric_hyphen(word: &str) -> Option<[String; 3]> {
-    let chars: Vec<char> = word.chars().collect();
-
-    // R1: scan for the first digit/letter (or letter/digit) hyphen boundary.
-    for i in 0..chars.len() {
-        if chars[i] != '-' {
-            continue;
-        }
-        let left: String = chars[..i].iter().collect();
-        let right: String = chars[i + 1..].iter().collect();
-        if left.is_empty() || right.is_empty() {
-            continue;
-        }
-        let left_digits = is_all_digits(&left);
-        let right_digits = is_all_digits(&right);
-        let right_starts_letter = right
-            .chars()
-            .next()
-            .map(|c| c.is_alphabetic())
-            .unwrap_or(false);
-        let left_ends_letter = left
-            .chars()
-            .last()
-            .map(|c| c.is_alphabetic())
-            .unwrap_or(false);
-        if (left_digits && right_starts_letter) || (left_ends_letter && right_digits) {
-            return Some([left, "-".to_string(), right]);
+    // R1: a side that is pure digits holds no hyphen itself, so only the first
+    // or the last hyphen can match. Trying every one copied both sides each
+    // time, which made long chains (`a-b-a-b-...`) quadratic.
+    let first = word.find('-');
+    let last = word.rfind('-').filter(|l| Some(*l) != first);
+    for pos in first.into_iter().chain(last) {
+        let (left, right) = (&word[..pos], &word[pos + 1..]);
+        let right_starts_letter = right.chars().next().is_some_and(char::is_alphabetic);
+        let left_ends_letter = left.chars().next_back().is_some_and(char::is_alphabetic);
+        if (is_all_digits(left) && right_starts_letter)
+            || (left_ends_letter && is_all_digits(right))
+        {
+            return Some([left.to_string(), "-".to_string(), right.to_string()]);
         }
     }
 
@@ -518,6 +505,9 @@ pub extern "C" fn free_string(ptr: *mut c_char) {
         }
     }
 }
+
+#[cfg(test)]
+mod hyphen_split_tests;
 
 #[cfg(test)]
 mod tests {
