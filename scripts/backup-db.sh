@@ -39,7 +39,12 @@ TMP="$BACKUP_DIR/daily/.finnestdb-$STAMP.db.tmp"
 OUT="$BACKUP_DIR/daily/finnestdb-$STAMP.db.gz"
 
 echo "backing up $DB_PATH -> $OUT"
-sqlite3 "$DB_PATH" ".backup '$TMP'"
+# .backup copies in steps and starts over whenever another connection writes in
+# between, so on a busy server it may never finish. One read transaction held
+# across the copy pins a single snapshot. Writers carry on (WAL mode), but the
+# WAL file cannot be reset, so it grows until the copy ends. The SELECT is
+# needed because BEGIN alone does not start the read.
+sqlite3 "$DB_PATH" "BEGIN; SELECT count(*) FROM sqlite_master;" ".backup '$TMP'" "COMMIT;" >/dev/null
 
 # Integrity-check the copy, not the live DB, so a bad backup never rotates a
 # good one out silently.
@@ -61,7 +66,8 @@ fi
 # Rotate: keep newest N in each tier.
 prune() {
     local dir="$1" keep="$2"
-    ls -1t "$dir"/finnestdb-*.db.gz 2>/dev/null | tail -n "+$((keep + 1))" | while read -r old; do
+    # An empty tier (no Sunday yet) is not an error.
+    { ls -1t "$dir"/finnestdb-*.db.gz 2>/dev/null || true; } | tail -n "+$((keep + 1))" | while read -r old; do
         echo "pruning $old"
         rm -f "$old"
     done
