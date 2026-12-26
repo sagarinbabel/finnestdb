@@ -5742,9 +5742,6 @@ let finishTable = (): void => {};
 for (const event of ['blur', 'beforeprint', 'copy']) {
     window.addEventListener(event, () => finishTable());
 }
-window.addEventListener('keydown', e => {
-    if (e.key === 'End' || (e.metaKey && e.key === 'ArrowDown')) finishTable();
-});
 
 function renderResultsTable(data: ParseResponse): void {
     const tbody = document.getElementById('word-table-body');
@@ -5846,11 +5843,6 @@ function renderResultsTable(data: ParseResponse): void {
         wireRows(part.content, data);
         tbody.append(part.content);
     };
-    // Empty space stands in for the missing rows, so the scrollbar is about as
-    // long as it will be in the end.
-    const leaveSpace = (rowHeight: number): void => {
-        table.style.marginBottom = `${(sortedWords.length - added) * rowHeight}px`;
-    };
 
     // Someone who has scrolled down keeps their place: the first rows reach at
     // least as far as the old ones on and above the screen.
@@ -5860,16 +5852,33 @@ function renderResultsTable(data: ParseResponse): void {
     }).length;
     tbody.innerHTML = '';
     addRows(seen + FIRST_ROWS);
-    leaveSpace(tbody.offsetHeight / (added || 1));
+
+    // Empty space stands in for the missing rows, so the scrollbar is about as
+    // long as it will be with all of them.
+    const fullHeight = tbody.offsetHeight / added * sortedWords.length;
+    const leaveSpace = (): void => {
+        const missing = added < sortedWords.length ? Math.max(0, fullHeight - tbody.offsetHeight) : 0;
+        table.style.marginBottom = `${missing}px`;
+    };
+    leaveSpace();
 
     const firstRow = tbody.firstElementChild;
+    let lastTop = NaN;
     const fill = (count: number): void => {
         if (!tbody.firstChild) table.style.marginBottom = '';
         // Done, or these rows were cleared or redrawn meanwhile.
         if (added === sortedWords.length || !firstRow?.isConnected) return;
-        const rowHeight = tbody.offsetHeight / added;
-        addRows(count);
-        leaveSpace(rowHeight);
+        const { top, bottom } = tbody.getBoundingClientRect();
+        // Scrolling came to rest on the empty space: add all rows now.
+        const rowsAwaited = fullHeight > 0 && bottom < window.innerHeight && top === lastTop;
+        lastTop = top;
+        // The table's box scrolls, or on a phone the whole page. Whoever went
+        // to the end stays there, although the height was a guess.
+        const atEnd = [table.parentElement!, document.documentElement].filter(box =>
+            box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 1);
+        addRows(rowsAwaited ? Infinity : count);
+        leaveSpace();
+        atEnd.forEach(box => { box.scrollTop = box.scrollHeight; });
         fillAfterPaint();
     };
     const fillAfterPaint = (): void => {
