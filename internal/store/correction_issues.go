@@ -520,19 +520,22 @@ func errIfNoRows(res sql.Result) error {
 // quarantined issue. It matches either the (lang, lemma, pos) sense scope for
 // issues carrying a concrete lemma/pos, or the (lang, normalized surface) scope
 // for surface-only issues against the card's surface_norm.
+//
+// The quarantined issues are read once per statement, not once per card: callers
+// test every card a learner has. CASE keeps each test an indexed lookup in that
+// list (in a bare NOT/OR SQLite scans the whole list to tell false from NULL),
+// and its first branch skips the lookups while nothing is quarantined.
 func suppressedCardPredicate(cardAlias string) string {
-	return `EXISTS (
-		SELECT 1 FROM correction_issues ci
-		 WHERE ci.status = 'quarantined'
-		   AND ci.lang = ` + cardAlias + `.lang
-		   AND (
-		         (ci.lemma <> '' AND ci.pos <> ''
-		          AND ci.lemma = ` + cardAlias + `.lemma
-		          AND ci.pos = ` + cardAlias + `.pos)
-		      OR (ci.lemma = '' AND ci.pos = ''
-		          AND ci.norm_surface = ` + cardAlias + `.surface_norm)
-		       )
-	)`
+	return `(CASE
+		WHEN NOT EXISTS (SELECT 1 FROM correction_issues WHERE status = 'quarantined') THEN 0
+		WHEN (` + cardAlias + `.lang, ` + cardAlias + `.lemma, ` + cardAlias + `.pos) IN (
+			SELECT lang, lemma, pos FROM correction_issues
+			 WHERE status = 'quarantined' AND lemma <> '' AND pos <> '') THEN 1
+		WHEN (` + cardAlias + `.lang, ` + cardAlias + `.surface_norm) IN (
+			SELECT lang, norm_surface FROM correction_issues
+			 WHERE status = 'quarantined' AND lemma = '' AND pos = '') THEN 1
+		ELSE 0
+	END)`
 }
 
 // suppressedOccurrencePredicate returns a SQL boolean expression that is TRUE
