@@ -2083,6 +2083,7 @@ async function refreshDashboardSoon(): Promise<void> {
 // Redraws what the open page shows of the counts, and nothing the learner may be
 // using. The review deck filter gets its decks from the first counts only.
 function showNewCounts(languageChanged: boolean, firstCounts: boolean): void {
+    if (state.role === 'anon') refreshResultsViews(); // the session ended: no more marking
     const route = currentRoute();
     if (!isRouteAllowed(route).allowed) {
         renderRoute(); // the session ended

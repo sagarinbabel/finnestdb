@@ -269,6 +269,16 @@ test('a recount that says the session ended still leads to sign-in', async ({ pa
   await expect(page.locator('#signin-page')).toHaveClass(/active/);
 });
 
+test('a recount that says the session ended takes the word buttons away', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  me.signedIn = false;
+  await knownButton(page, 'kissa').click();
+  // Results stay readable signed out, but a mark could no longer be saved.
+  await expect(page.locator('#word-table-body .word-pill-known')).toHaveCount(0);
+  await expect(page.locator('#word-table-body tr', { hasText: 'koira' })).toBeVisible();
+});
+
 test('the recount leaves the card, the deck filter and the focus alone', async ({ page }) => {
   const me = await stubMe(page);
   const review = await openReview(page);
