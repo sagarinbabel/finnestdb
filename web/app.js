@@ -553,15 +553,34 @@ function applyRoleVisibility() {
         el.classList.toggle('role-hidden', !visible);
     });
 }
-async function fetchMe() {
+// Background recounts make /api/me requests overlap, so replies can arrive late.
+let meAsked = 0; // requests started
+let meShown = 0; // newest request on the page; anything older is dropped
+let languagesFrom = 0; // requests up to this one may carry a language since changed
+async function fetchMe(background = false) {
+    const asked = ++meAsked;
     try {
         const resp = await fetch('/api/me', { credentials: 'same-origin' });
         if (!resp.ok)
             throw new Error(`/api/me ${resp.status}`);
         const data = await resp.json();
+        if (asked < meShown)
+            return;
+        meShown = asked;
+        if (data.languages && asked <= languagesFrom) {
+            data.languages.learning = state.learningLanguages;
+            data.languages.active = state.activeLanguage;
+        }
+        const language = state.activeLanguage;
         applyMeResponse(data);
+        if (background)
+            showNewCounts(state.activeLanguage !== language);
     }
     catch (err) {
+        // Nobody is waiting for a background recount: keep the last numbers.
+        if (background || asked < meShown)
+            return;
+        meShown = asked;
         // Treat any failure as anonymous; we don't want to lock people out.
         applyMeResponse({ authenticated: false, user: null });
     }
@@ -667,6 +686,7 @@ function closeNavLanguageMenu() {
 // untouched. Returns true on success so callers can branch (e.g. don't navigate
 // after a failed toggle).
 async function patchUserLanguages(patch) {
+    languagesFrom = Infinity;
     try {
         const resp = await fetch('/api/me/languages', {
             method: 'PATCH',
@@ -685,6 +705,9 @@ async function patchUserLanguages(patch) {
     catch (err) {
         showToast(err?.message || 'Failed to update languages.', 'error');
         return false;
+    }
+    finally {
+        languagesFrom = meAsked;
     }
 }
 // Switch the site's active language. Persists to the server, then refreshes
@@ -940,6 +963,7 @@ async function handleSignout() {
 // role. Shared by sign-out and account deletion - the server has already
 // invalidated (or deleted) the session by the time this runs.
 function resetClientSessionState() {
+    meShown = ++meAsked; // a recount still on its way must not sign them back in
     state.user = null;
     state.dashboard = null;
     state.decks = [];
@@ -1550,6 +1574,48 @@ async function refreshDashboardData(options = {}) {
         renderRoute();
     }
 }
+// The recount takes seconds on large accounts, so word and review clicks don't
+// wait for it. One runs at a time; clicks made meanwhile share the next one.
+let recounting = false;
+let recountAgain = false;
+async function refreshDashboardSoon() {
+    recountAgain = true;
+    if (recounting)
+        return;
+    recounting = true;
+    try {
+        while (recountAgain && state.role !== 'anon') {
+            recountAgain = false;
+            await fetchMe(true);
+        }
+    }
+    finally {
+        recounting = false;
+    }
+}
+// Redraws the open page if it shows recounted numbers. Not /review: its card and
+// deck filter don't depend on them, and the learner may be using both.
+function showNewCounts(languageChanged) {
+    const route = currentRoute();
+    if (!isRouteAllowed(route).allowed) {
+        renderRoute(); // the session ended
+    }
+    else if (languageChanged) {
+        onActiveLanguageChanged(); // switched in another tab
+    }
+    else if (route === '/decks' || route === '/decks/official') {
+        renderDecksPage();
+    }
+    else if (route === '/vocab') {
+        renderVocabPage();
+    }
+    else if (route === '/languages') {
+        renderLanguagesPage();
+    }
+}
+// Results appear within milliseconds of a click, so without a pause the second
+// half of a double click would undo a mark or answer the next card.
+const STRAY_CLICK_MS = 400;
 function formatHistoryDate(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime()))
@@ -1676,12 +1742,15 @@ async function deleteAllParseSessions() {
         showToast(err.message || 'Failed to delete parse history.', 'error');
     }
 }
+let lastMark = { key: '', at: 0 };
 async function markResultLemma(status, lemma, pos, trigger) {
     const lang = state.currentResults?.lang;
     if (!lang)
         return;
     const stateKey = lemmaStateKey(lang, lemma, pos);
     if (state.pendingLemmaStates.has(stateKey))
+        return;
+    if (lastMark.key === stateKey && performance.now() - lastMark.at < STRAY_CLICK_MS)
         return;
     state.pendingLemmaStates.add(stateKey);
     trigger.disabled = true;
@@ -1707,7 +1776,7 @@ async function markResultLemma(status, lemma, pos, trigger) {
         else {
             state.currentLemmaStates.set(stateKey, status);
         }
-        await refreshDashboardData({ rerenderRoute: false });
+        void refreshDashboardSoon();
         const toastMsg = status === 'known'
             ? 'Word marked known.'
             : status === 'ignored'
@@ -1725,6 +1794,7 @@ async function markResultLemma(status, lemma, pos, trigger) {
         // known-state, settling instantly rather than replaying the entrance
         // animation.
         refreshResultsViews();
+        lastMark = { key: stateKey, at: performance.now() };
     }
 }
 function renderDecksPage() {
@@ -5219,7 +5289,7 @@ async function ambiguityMarkKnown(lang, surface, lemma, pos) {
         state.currentLemmaStates.set(lemmaStateKey(lang, lemma, pos), 'known');
         // A known sense is no longer a study candidate.
         state.selectedSenses.delete(key);
-        await refreshDashboardData({ rerenderRoute: false });
+        void refreshDashboardSoon();
         showToast('Meaning marked known.', 'success');
     }
     catch (err) {
@@ -6342,10 +6412,24 @@ async function loadNextReviewCard(showEmptyToast) {
         showToast(err.message || 'Failed to load review card.', 'error');
     }
 }
+// Each card is answered once, and a double click must not reach the next one.
+let answeredCard = null;
+let nextCardAt = -Infinity;
+function isStrayReviewClick() {
+    return state.currentReviewCard === answeredCard || performance.now() - nextCardAt < STRAY_CLICK_MS;
+}
+async function showNextReviewCard() {
+    void refreshDashboardSoon();
+    await loadNextReviewCard(false);
+    if (currentRoute() === '/review')
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    nextCardAt = performance.now();
+}
 async function submitReviewAnswer(rating) {
     const cardID = Number(state.currentReviewCard?.card_id || 0);
-    if (!cardID)
+    if (!cardID || isStrayReviewClick())
         return;
+    answeredCard = state.currentReviewCard;
     try {
         const resp = await fetch('/api/review/answer', {
             method: 'POST',
@@ -6356,17 +6440,18 @@ async function submitReviewAnswer(rating) {
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to record review answer');
         }
-        await refreshDashboardData();
-        await loadNextReviewCard(false);
+        await showNextReviewCard();
     }
     catch (err) {
+        answeredCard = null;
         showToast(err.message || 'Failed to record review answer.', 'error');
     }
 }
 async function mutateReviewCard(endpoint, successMessage) {
     const cardID = Number(state.currentReviewCard?.card_id || 0);
-    if (!cardID)
+    if (!cardID || isStrayReviewClick())
         return;
+    answeredCard = state.currentReviewCard;
     try {
         const resp = await fetch(endpoint, {
             method: 'POST',
@@ -6377,11 +6462,11 @@ async function mutateReviewCard(endpoint, successMessage) {
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to update card');
         }
-        await refreshDashboardData();
         showToast(successMessage, 'success');
-        await loadNextReviewCard(false);
+        await showNextReviewCard();
     }
     catch (err) {
+        answeredCard = null;
         showToast(err.message || 'Failed to update card.', 'error');
     }
 }
@@ -7417,7 +7502,7 @@ function initReviewPage() {
 // (the card's example or surface) so admin triage keeps context.
 async function flagReviewCard() {
     const card = state.currentReviewCard;
-    if (!card)
+    if (!card || isStrayReviewClick())
         return;
     const surface = card.back.surface || card.back.lemma;
     const lang = card.back.lang || state.activeLanguage;
