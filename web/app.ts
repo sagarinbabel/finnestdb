@@ -1234,6 +1234,7 @@ function languageStatsLine(lang: string): string {
 function renderLanguagesPage(): void {
     const list = document.getElementById('languages-list');
     if (!list) return;
+    list.dataset.shows = String(state.learningLanguages);
     const learning = new Set(state.learningLanguages);
     const onlyOne = learning.size <= 1;
     const byName = (a: string, b: string) => languageName(a).localeCompare(languageName(b));
@@ -2114,7 +2115,10 @@ async function refreshDashboardSoon(): Promise<void> {
 // Redraws what the open page shows of the counts, and nothing the learner may be
 // using. The review deck filter gets its decks from the first counts only.
 function showNewCounts(languageChanged: boolean, firstCounts: boolean): void {
-    if (state.role === 'anon') refreshResultsViews(); // the session ended: no more marking
+    if (state.role === 'anon') { // the session ended: no more marking
+        refreshResultsViews();
+        if (state.currentResults) redrawReadPopover(state.currentResults);
+    }
     const route = currentRoute();
     if (!isRouteAllowed(route).allowed) {
         renderRoute(); // the session ended
@@ -2125,7 +2129,9 @@ function showNewCounts(languageChanged: boolean, firstCounts: boolean): void {
     } else if (route === '/vocab') {
         renderVocabPage();
     } else if (route === '/languages') {
-        document.querySelectorAll<HTMLElement>('[data-stats-lang]').forEach(el => {
+        const list = document.getElementById('languages-list');
+        if (list?.dataset.shows !== String(state.learningLanguages)) renderLanguagesPage(); // changed in another tab
+        else list.querySelectorAll<HTMLElement>('[data-stats-lang]').forEach(el => {
             el.textContent = languageStatsLine(el.dataset.statsLang || '');
         });
     } else if (route === '/review' && firstCounts) {
@@ -6373,13 +6379,14 @@ async function markReadLemma(status: LemmaStateUpdate, surface: string, lemma: s
     const trigger = document.createElement('button');
     await markResultLemma(status, lemma, pos, trigger);
     // If the popover is still open on this surface, re-render its body.
-    if (state.readPopoverSurface === surface) {
-        const body = document.getElementById('read-popover-body');
-        if (body) {
-            body.innerHTML = renderReadPopoverBody(surface, data);
-            wireReadPopoverControls(body, data);
-        }
-    }
+    if (state.readPopoverSurface === surface) redrawReadPopover(data);
+}
+
+function redrawReadPopover(data: ParseResponse): void {
+    const body = document.getElementById('read-popover-body');
+    if (!body || !state.readPopoverSurface) return;
+    body.innerHTML = renderReadPopoverBody(state.readPopoverSurface, data);
+    wireReadPopoverControls(body, data);
 }
 
 // ── Tab switching + shared refresh ─────────────────────────────────────────
