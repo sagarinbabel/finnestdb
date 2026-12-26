@@ -316,6 +316,30 @@ test('the recount leaves the card, the deck filter and the focus alone', async (
   expect(review.nextCalls).toBe(2);
 });
 
+test('a late card in the old language does not replace the one in the language switched to in another tab', async ({ page }) => {
+  const me = await stubMe(page);
+  await openReview(page);
+  let slowReply: Route | undefined;
+  const reply = (lang: string) => json({
+    card_id: '99', mode: 'sentence', deck_counts: [[`Deck ${lang}`, '1']],
+    front: { type: 'sentence', text: `Lause ${lang}.`, highlight: 'sana' },
+    back: { surface: `sana${lang}`, lemma: `sana${lang}`, pos: 'NOUN', lang, meaning: 'word', grammar: '', examples: [] },
+  });
+  await page.route('**/api/review/next**', async (route) => {
+    const lang = new URL(route.request().url()).searchParams.get('lang')!;
+    if (lang === 'FI') { slowReply = route; return; }
+    await route.fulfill(reply(lang));
+  });
+
+  me.active = 'ET';
+  await good(page).click();
+  await expect(card(page)).toHaveText('sanaET');
+  expect(slowReply).toBeDefined();
+  await slowReply!.fulfill(reply('FI'));
+  await page.waitForTimeout(200);
+  await expect(card(page)).toHaveText('sanaET');
+});
+
 test('a double click answers one card, once', async ({ page }) => {
   await stubMe(page);
   const review = await openReview(page);

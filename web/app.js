@@ -6392,14 +6392,20 @@ function renderCurrentReviewCard() {
         exampleEl.innerHTML = '';
     }
 }
+// Only the newest request may show its card. A slow reply for the old language or
+// deck must not replace the card that was asked for after it.
+let newestCardRequest = 0;
 async function loadNextReviewCard(showEmptyToast) {
     if (state.role === 'anon')
         return;
     const params = new URLSearchParams({ lang: state.activeLanguage });
     if (state.reviewDeckFilter)
         params.set('deck_id', state.reviewDeckFilter);
+    const request = ++newestCardRequest;
     try {
         const resp = await fetch(`/api/review/next?${params.toString()}`, { credentials: 'same-origin' });
+        if (request !== newestCardRequest)
+            return;
         if (resp.status === 204) {
             state.currentReviewCard = null;
             renderCurrentReviewCard();
@@ -6410,10 +6416,15 @@ async function loadNextReviewCard(showEmptyToast) {
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to load review card');
         }
-        state.currentReviewCard = await resp.json();
+        const card = await resp.json();
+        if (request !== newestCardRequest)
+            return;
+        state.currentReviewCard = card;
         renderCurrentReviewCard();
     }
     catch (err) {
+        if (request !== newestCardRequest)
+            return;
         state.currentReviewCard = null;
         renderCurrentReviewCard();
         showToast(err.message || 'Failed to load review card.', 'error');
