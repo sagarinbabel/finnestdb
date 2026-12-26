@@ -540,18 +540,21 @@ func suppressedCardPredicate(cardAlias string) string {
 // It matches either the (lang, lemma, pos) card scope or the (lang, normalized
 // surface) surface scope. deckLang is a SQL expression yielding the occurrence's
 // language (occurrence has no lang column; callers pass the deck's lang).
+//
+// The quarantined issues are read once per statement, not once per occurrence:
+// callers test every row of a deck. CASE keeps SQLite on the indexed lookup
+// (inside a bare NOT/OR it scans the whole list to tell false from NULL).
 func suppressedOccurrencePredicate(occAlias, deckLang string) string {
-	return `EXISTS (
-		SELECT 1 FROM correction_issues ci
-		 WHERE ci.status = 'quarantined'
-		   AND ci.lang = ` + deckLang + `
-		   AND (
-		         (ci.lemma <> '' AND ci.pos <> ''
-		          AND ci.lemma = ` + occAlias + `.lemma AND ci.pos = ` + occAlias + `.pos)
-		      OR (ci.lemma = '' AND ci.pos = ''
-		          AND ci.norm_surface = lower(` + occAlias + `.surface))
-		       )
-	)`
+	return `(CASE
+		WHEN NOT EXISTS (SELECT 1 FROM correction_issues WHERE status = 'quarantined') THEN 0
+		WHEN (` + deckLang + `, ` + occAlias + `.lemma, ` + occAlias + `.pos) IN (
+			SELECT lang, lemma, pos FROM correction_issues
+			 WHERE status = 'quarantined' AND lemma <> '' AND pos <> '') THEN 1
+		WHEN (` + deckLang + `, lower(` + occAlias + `.surface)) IN (
+			SELECT lang, norm_surface FROM correction_issues
+			 WHERE status = 'quarantined' AND lemma = '' AND pos = '') THEN 1
+		ELSE 0
+	END)`
 }
 
 // QuarantinedSenseFilter is a deterministic predicate loaded once from all

@@ -868,6 +868,10 @@ func (d *DB) initSchema() error {
 	if err := EnsureDeckIsPublicColumn(d.db); err != nil {
 		return err
 	}
+	// After EnsureMultiLemmaSchema: its rebuild of occurrence drops triggers.
+	if err := EnsureDeckTotals(d.db); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -983,6 +987,92 @@ func EnsureDeckParseSessionColumn(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// deckTotalsTriggers clear a deck's stored totals whenever one of its
+// occurrence rows changes, whoever changes it: this server, an older one, a
+// tool, or raw SQL. The save path stores the totals again as its last step, so
+// a deck only carries totals while its words are exactly the ones counted.
+var deckTotalsTriggers = []struct{ name, event, decks string }{
+	{"occurrence_insert_clears_deck_totals", "INSERT", "new.deck_id"},
+	{"occurrence_delete_clears_deck_totals", "DELETE", "old.deck_id"},
+	{"occurrence_update_clears_deck_totals", "UPDATE", "old.deck_id, new.deck_id"},
+}
+
+// EnsureDeckTotals adds the stored per-deck totals: word_count (distinct
+// lemma+pos), token_count (distinct positions) and occurrence_count (rows;
+// larger than token_count when a position has several senses). They hold only
+// what is fixed once a deck is saved. Anything that depends on the learner or
+// on quarantined issues is still counted live. NULL means "not counted", and
+// readers then count the deck's rows instead.
+func EnsureDeckTotals(db *sql.DB) error {
+	for _, column := range []string{"word_count", "token_count", "occurrence_count"} {
+		if _, err := db.Exec(`ALTER TABLE decks ADD COLUMN ` + column + ` INTEGER`); err != nil {
+			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return err
+			}
+		}
+	}
+	if err := ensureDeckTotalsTriggers(db); err != nil {
+		return err
+	}
+	// Decks from before the columns existed, or saved since by an older server.
+	// Uncounted decks are only slower to list, so failing here (another process
+	// holding the write lock, say) is not a reason to refuse to start.
+	var uncounted bool
+	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM decks WHERE occurrence_count IS NULL)`).Scan(&uncounted)
+	if err == nil && uncounted {
+		err = storeDeckTotals(db, `occurrence_count IS NULL`)
+	}
+	if err != nil {
+		log.Printf("store: could not count the words of existing decks, listing them will be slower until the next start: %v", err)
+	}
+	return nil
+}
+
+func ensureDeckTotalsTriggers(db *sql.DB) error {
+	var present int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (?, ?, ?)`,
+		deckTotalsTriggers[0].name, deckTotalsTriggers[1].name, deckTotalsTriggers[2].name,
+	).Scan(&present); err != nil {
+		return err
+	}
+	if present == len(deckTotalsTriggers) {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Rows may have changed unseen while a trigger was missing (dropping a table
+	// drops its triggers), so no stored total can be trusted.
+	if _, err := tx.Exec(`UPDATE decks SET word_count = NULL, token_count = NULL, occurrence_count = NULL`); err != nil {
+		return err
+	}
+	for _, trigger := range deckTotalsTriggers {
+		if _, err := tx.Exec(`CREATE TRIGGER IF NOT EXISTS ` + trigger.name + `
+			AFTER ` + trigger.event + ` ON occurrence
+			BEGIN
+				UPDATE decks SET word_count = NULL, token_count = NULL, occurrence_count = NULL
+				 WHERE id IN (` + trigger.decks + `) AND occurrence_count IS NOT NULL;
+			END`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// storeDeckTotals counts and stores the totals of the decks matching where.
+func storeDeckTotals(q sqlReadWriter, where string, args ...any) error {
+	_, err := q.Exec(
+		`UPDATE decks SET
+		   word_count = (SELECT COUNT(*) FROM (SELECT DISTINCT o.lemma, o.pos FROM occurrence o WHERE o.deck_id = decks.id)),
+		   token_count = (SELECT COUNT(*) FROM (SELECT DISTINCT o.sentence_id, o.token_ix FROM occurrence o WHERE o.deck_id = decks.id)),
+		   occurrence_count = (SELECT COUNT(*) FROM occurrence o WHERE o.deck_id = decks.id)
+		 WHERE `+where, args...)
+	return err
 }
 
 // EnsureDictMetadataSchema is the single source of truth for the dict_metadata
@@ -1683,68 +1773,135 @@ func (d *DB) GetUserDecks(userID int64) ([]Deck, error) {
 	return decks, rows.Err()
 }
 
+// deckListedWords is a CTE pairing decks with the learner's listed words. It
+// needs two CTEs before it: listed (lang, lemma, pos, ...) and shown (a deck
+// row plus long_deck). Both halves give the same totals, because a pair whose
+// word is not in the deck counts for nothing. They only differ in work: a long
+// deck looks up each listed word, a short one looks up each of its own words,
+// so many short decks do not each pay for a long list.
+const deckListedWords = `deck_listed_words AS (
+	SELECT m.id AS deck_id, m.lang AS deck_lang, l.*
+	  FROM shown m
+	 CROSS JOIN listed l ON l.lang = m.lang
+	 WHERE m.long_deck
+	UNION ALL
+	SELECT DISTINCT m.id, m.lang, l.*
+	  FROM shown m
+	 CROSS JOIN occurrence o ON o.deck_id = m.id
+	 CROSS JOIN listed l ON l.lang = m.lang AND l.lemma = o.lemma AND l.pos = o.pos
+	 WHERE NOT m.long_deck
+)`
+
+// longDeckExpr is true when deck d has more occurrence rows than there are
+// listed words. An uncounted deck counts as short.
+const longDeckExpr = `COALESCE(d.occurrence_count > (SELECT COUNT(*) FROM listed), 0)`
+
+func userDeckStatsQuery() string {
+	subscribed := `EXISTS (
+		SELECT 1 FROM user_deck_subscriptions s
+		 WHERE s.user_id = ?1 AND s.deck_id = d.id
+	)`
+	onList := func(table, word, lang string) string {
+		return `EXISTS (
+			SELECT 1 FROM ` + table + ` u
+			 WHERE u.user_id = ?1 AND u.lang = ` + lang + `
+			   AND u.lemma = ` + word + `.lemma AND u.pos = ` + word + `.pos
+		)`
+	}
+	// Phase 1c: quarantined occurrences drop out of every learner-facing count.
+	shownIn := func(lang string) string {
+		return `NOT ` + suppressedOccurrencePredicate("o", lang)
+	}
+	return `WITH due_cards AS MATERIALIZED (
+	     SELECT c.lang, c.lemma, c.pos, c.surface_norm
+	       FROM cards c
+	      CROSS JOIN card_state cs ON cs.card_id = c.id
+	      WHERE c.user_id = ?1
+	        AND c.mwe_id IS NULL
+	        AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)
+	        AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)
+	 ),
+	 -- Each word once: known, else ignored, else due. Known and ignored
+	 -- words are covered; a word that is either is never due.
+	 listed AS MATERIALIZED (
+	     SELECT lang, lemma, pos, 1 AS known, 1 AS covered
+	       FROM user_known_lemmas WHERE user_id = ?1
+	     UNION ALL
+	     SELECT lang, lemma, pos, 0, 1
+	       FROM user_ignored_lemmas i
+	      WHERE user_id = ?1 AND NOT ` + onList("user_known_lemmas", "i", "i.lang") + `
+	     UNION ALL
+	     -- Sorted so that looking them up walks the occurrence index forward.
+	     SELECT * FROM (
+	         SELECT DISTINCT lang, lemma, pos, 0, 0
+	           FROM due_cards due
+	          WHERE NOT ` + onList("user_known_lemmas", "due", "due.lang") + `
+	            AND NOT ` + onList("user_ignored_lemmas", "due", "due.lang") + `
+	          ORDER BY lang, lemma, pos)
+	 ),
+	 shown AS MATERIALIZED (
+	     SELECT d.*, ` + subscribed + ` AS subscribed, ` + longDeckExpr + ` AS long_deck,
+	            -- Stored totals count every row, so they do not apply while
+	            -- quarantined issues hide some rows in this language.
+	            d.occurrence_count IS NOT NULL
+	            AND NOT EXISTS (
+	                SELECT 1 FROM correction_issues ci
+	                 WHERE ci.status = 'quarantined' AND ci.lang = d.lang
+	            ) AS use_totals
+	       FROM decks d
+	      WHERE d.user_id = ?1 OR ` + subscribed + `
+	 ),
+	 ` + deckListedWords + `,
+	 -- n: rows of a covered word in the deck, or 1 for a word with a due card
+	 -- for one of the surfaces it has in the deck.
+	 hits AS MATERIALIZED (
+	     SELECT w.deck_id, w.known, w.covered,
+	            CASE WHEN w.covered THEN (
+	                SELECT COUNT(*) FROM occurrence o
+	                 WHERE o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
+	                   AND ` + shownIn("w.deck_lang") + `
+	            ) ELSE EXISTS (
+	                SELECT 1 FROM occurrence o
+	                 WHERE o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
+	                   AND (w.lang, w.lemma, w.pos, ` + occurrenceSurfaceNormExpr("o") + `)
+	                       IN (SELECT lang, lemma, pos, surface_norm FROM due_cards)
+	                   AND ` + shownIn("w.deck_lang") + `
+	            ) END AS n
+	       FROM deck_listed_words w
+	 ),
+	 tally AS MATERIALIZED (
+	     SELECT deck_id, SUM(known) AS known, SUM(NOT covered) AS due,
+	            SUM(CASE WHEN covered THEN n ELSE 0 END) AS covered
+	       FROM hits WHERE n > 0 GROUP BY deck_id
+	 )
+	 SELECT m.id, m.user_id, m.title, m.lang, m.is_public, m.created_at, m.subscribed,
+	        CASE WHEN m.use_totals THEN m.word_count ELSE (
+	            SELECT COUNT(*) FROM (
+	                SELECT DISTINCT o.lemma, o.pos FROM occurrence o
+	                 WHERE o.deck_id = m.id AND ` + shownIn("m.lang") + `)
+	        ) END AS unique_count,
+	        COALESCE(t.known, 0) AS known_count,
+	        COALESCE(t.due, 0) AS due_count,
+	        CASE WHEN m.use_totals THEN m.token_count ELSE (
+	            SELECT COUNT(*) FROM (
+	                SELECT DISTINCT o.sentence_id, o.token_ix FROM occurrence o
+	                 WHERE o.deck_id = m.id AND ` + shownIn("m.lang") + `)
+	        ) END AS total_token_count,
+	        -- One row per position: covered rows are covered positions.
+	        CASE WHEN m.occurrence_count = m.token_count THEN COALESCE(t.covered, 0) ELSE (
+	            SELECT COUNT(*) FROM (
+	                SELECT DISTINCT o.sentence_id, o.token_ix FROM occurrence o
+	                 WHERE o.deck_id = m.id AND ` + shownIn("m.lang") + `
+	                   AND (` + onList("user_known_lemmas", "o", "m.lang") + `
+	                        OR ` + onList("user_ignored_lemmas", "o", "m.lang") + `))
+	        ) END AS covered_token_count
+	   FROM shown m
+	   LEFT JOIN tally t ON t.deck_id = m.id
+	  ORDER BY m.created_at DESC, m.id DESC`
+}
+
 func (d *DB) GetUserDeckStats(userID int64) ([]DeckStats, error) {
-	rows, err := d.db.Query(
-		`SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
-		        EXISTS (
-		            SELECT 1 FROM user_deck_subscriptions s
-		             WHERE s.user_id = ? AND s.deck_id = d.id
-		        ) AS subscribed,
-		        COUNT(DISTINCT o.lemma || char(31) || o.pos) AS unique_count,
-		        COUNT(DISTINCT CASE
-		            WHEN uk.lemma IS NOT NULL THEN o.lemma || char(31) || o.pos
-		            ELSE NULL
-		        END) AS known_count,
-		        COUNT(DISTINCT CASE
-		            WHEN uk.lemma IS NULL
-		             AND ui.lemma IS NULL
-		             AND c.id IS NOT NULL
-		             AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)
-		             AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)
-		            THEN o.lemma || char(31) || o.pos
-		            ELSE NULL
-		        END) AS due_count,
-		        COUNT(DISTINCT o.sentence_id || char(31) || o.token_ix) AS total_token_count,
-		        COUNT(DISTINCT CASE
-		            WHEN uk.lemma IS NOT NULL OR ui.lemma IS NOT NULL
-		            THEN o.sentence_id || char(31) || o.token_ix
-		            ELSE NULL
-		        END) AS covered_token_count
-		   FROM decks d
-		   LEFT JOIN occurrence o
-		          ON o.deck_id = d.id
-		         -- Phase 1c: quarantined occurrences drop out of every learner-
-		         -- facing count. Keeping the filter on the LEFT JOIN preserves
-		         -- decks whose every occurrence is suppressed (they show 0).
-		         AND NOT `+suppressedOccurrencePredicate("o", "d.lang")+`
-		   LEFT JOIN user_known_lemmas uk
-		          ON uk.user_id = ?
-		         AND uk.lang = d.lang
-		         AND uk.lemma = o.lemma
-		         AND uk.pos = o.pos
-		   LEFT JOIN user_ignored_lemmas ui
-		          ON ui.user_id = ?
-		         AND ui.lang = d.lang
-		         AND ui.lemma = o.lemma
-		         AND ui.pos = o.pos
-		   LEFT JOIN cards c
-		          ON c.user_id = ?
-		         AND c.lang = d.lang
-		         AND c.lemma = o.lemma
-		         AND c.pos = o.pos
-		         AND c.surface_norm = `+occurrenceSurfaceNormExpr("o")+`
-		         AND c.mwe_id IS NULL
-		   LEFT JOIN card_state cs
-		          ON cs.card_id = c.id
-		  WHERE d.user_id = ?
-		     OR EXISTS (
-		            SELECT 1 FROM user_deck_subscriptions s
-		             WHERE s.user_id = ? AND s.deck_id = d.id
-		        )
-		  GROUP BY d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at
-		  ORDER BY d.created_at DESC, d.id DESC`,
-		userID, userID, userID, userID, userID, userID,
-	)
+	rows, err := d.db.Query(userDeckStatsQuery(), userID)
 	if err != nil {
 		return nil, err
 	}
@@ -1890,11 +2047,16 @@ func createSentence(q sqlReadWriter, deckID int64, text, lang string) (int64, er
 	return result.LastInsertId()
 }
 
-func createOccurrence(q sqlReadWriter, deckID, sentenceID int64, tokenIx int, surface, lemma, pos string) error {
+// createOccurrences inserts one row per six values: deck_id, sentence_id,
+// token_ix, surface, lemma, pos.
+func createOccurrences(q sqlReadWriter, values []any) error {
+	if len(values) == 0 {
+		return nil
+	}
 	_, err := q.Exec(
 		`INSERT OR IGNORE INTO occurrence (deck_id, sentence_id, token_ix, surface, lemma, pos)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		deckID, sentenceID, tokenIx, surface, lemma, pos,
+		 VALUES (?, ?, ?, ?, ?, ?)`+strings.Repeat(`, (?, ?, ?, ?, ?, ?)`, len(values)/6-1),
+		values...,
 	)
 	return err
 }
@@ -2003,6 +2165,9 @@ func (d *DB) CreateDeckWithSentencesOptions(userID int64, title, lang string, is
 		return 0, err
 	}
 
+	// Words go in 500 at a time: the triggers on occurrence make SQLite open a
+	// statement journal for every INSERT, which costs more than the row does.
+	words := make([]any, 0, 500*6)
 	for _, sentence := range sentences {
 		if sentence.Text == "" {
 			continue
@@ -2015,10 +2180,21 @@ func (d *DB) CreateDeckWithSentencesOptions(userID int64, title, lang string, is
 			if token.Lemma == "" || token.POS == "" {
 				continue
 			}
-			if err := createOccurrence(tx, deckID, sentenceID, token.TokenIx, token.Form, token.Lemma, token.POS); err != nil {
-				return 0, err
+			words = append(words, deckID, sentenceID, token.TokenIx, token.Form, token.Lemma, token.POS)
+			if len(words) == cap(words) {
+				if err := createOccurrences(tx, words); err != nil {
+					return 0, err
+				}
+				words = words[:0]
 			}
 		}
+	}
+	if err := createOccurrences(tx, words); err != nil {
+		return 0, err
+	}
+	// Last write of the transaction: any later occurrence row clears the totals.
+	if err := storeDeckTotals(tx, `id = ?`, deckID); err != nil {
+		return 0, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -2075,6 +2251,38 @@ type PublicDeckSummary struct {
 	IsOwner bool
 }
 
+const publicDecksQuery = `WITH listed AS MATERIALIZED (
+	     SELECT lang, lemma, pos FROM user_known_lemmas WHERE user_id = ?1
+	 ),
+	 shown AS MATERIALIZED (
+	     SELECT d.*, ` + longDeckExpr + ` AS long_deck
+	       FROM decks d
+	      WHERE d.is_public = 1
+	 ),
+	 ` + deckListedWords + `,
+	 tally AS MATERIALIZED (
+	     SELECT w.deck_id, COUNT(*) AS known
+	       FROM deck_listed_words w
+	      WHERE EXISTS (
+	                SELECT 1 FROM occurrence o
+	                 WHERE o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
+	            )
+	      GROUP BY w.deck_id
+	 )
+	 SELECT m.id, m.user_id, m.title, m.lang, m.is_public, m.created_at,
+	        COALESCE(m.word_count, (
+	            SELECT COUNT(*) FROM (
+	                SELECT DISTINCT o.lemma, o.pos FROM occurrence o WHERE o.deck_id = m.id)
+	        )) AS unique_count,
+	        COALESCE(t.known, 0) AS known_count,
+	        EXISTS (
+	            SELECT 1 FROM user_deck_subscriptions s
+	             WHERE s.user_id = ?1 AND s.deck_id = m.id
+	        ) AS subscribed
+	   FROM shown m
+	   LEFT JOIN tally t ON t.deck_id = m.id
+	  ORDER BY m.created_at DESC, m.id DESC`
+
 // ListPublicDecksForUser returns every is_public deck (including ones the
 // requesting user owns), alongside whether they've added it to their
 // studying list. The owner case is signaled via PublicDeckSummary.IsOwner so
@@ -2082,30 +2290,7 @@ type PublicDeckSummary struct {
 // admin verifying their own publication still wants to see it in the
 // catalog the way other users will.
 func (d *DB) ListPublicDecksForUser(userID int64) ([]PublicDeckSummary, error) {
-	rows, err := d.db.Query(
-		`SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
-		        COUNT(DISTINCT o.lemma || char(31) || o.pos) AS unique_count,
-		        COUNT(DISTINCT CASE
-		            WHEN uk.lemma IS NOT NULL THEN o.lemma || char(31) || o.pos
-		            ELSE NULL
-		        END) AS known_count,
-		        EXISTS (
-		            SELECT 1 FROM user_deck_subscriptions s
-		             WHERE s.user_id = ? AND s.deck_id = d.id
-		        ) AS subscribed
-		   FROM decks d
-		   LEFT JOIN occurrence o
-		          ON o.deck_id = d.id
-		   LEFT JOIN user_known_lemmas uk
-		          ON uk.user_id = ?
-		         AND uk.lang = d.lang
-		         AND uk.lemma = o.lemma
-		         AND uk.pos = o.pos
-		  WHERE d.is_public = 1
-		  GROUP BY d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at
-		  ORDER BY d.created_at DESC, d.id DESC`,
-		userID, userID,
-	)
+	rows, err := d.db.Query(publicDecksQuery, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -2548,7 +2733,7 @@ func (d *DB) SetDeckParseSession(userID, deckID, parseSessionID int64) error {
 // CreateOccurrence records that a lemma+pos token appeared at position tokenIx
 // within the given sentence (which belongs to the given deck).
 func (d *DB) CreateOccurrence(deckID, sentenceID int64, tokenIx int, lemma, pos string) error {
-	return createOccurrence(d.db, deckID, sentenceID, tokenIx, "", lemma, pos)
+	return createOccurrences(d.db, []any{deckID, sentenceID, tokenIx, "", lemma, pos})
 }
 
 // FormsCount returns the number of rows in the forms table for the given lang.
@@ -3143,9 +3328,15 @@ func (d *DB) CountKnownLemmasByLang(userID int64) (map[string]int, error) {
 // review: 2,000" instead of the correct near-zero count; new cards are
 // already surfaced separately via CountNewCards / new_capacity_today.
 func (d *DB) CountDueCards(userID int64) (int, error) {
-	var count int
-	err := d.db.QueryRow(
-		`SELECT COUNT(*)
+	due, _, err := d.CountReviewCards(userID)
+	return due, err
+}
+
+// CountReviewCards returns CountDueCards and CardsInReview from one walk over
+// the learner's cards; the dashboard shows both.
+func (d *DB) CountReviewCards(userID int64) (due, inReview int, err error) {
+	err = d.db.QueryRow(
+		`SELECT COALESCE(SUM(cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP), 0), COUNT(*)
 		   FROM cards c
 		   JOIN card_state cs ON cs.card_id = c.id
 		  WHERE c.user_id = ?
@@ -3159,17 +3350,22 @@ func (d *DB) CountDueCards(userID int64) (int, error) {
 		        SELECT 1 FROM user_ignored_lemmas ui
 		         WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
 		    )
-		    AND NOT `+suppressedCardPredicate("c")+`
-		    AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)`,
+		    AND NOT `+suppressedCardPredicate("c"),
 		userID,
-	).Scan(&count)
-	return count, err
+	).Scan(&due, &inReview)
+	return due, inReview, err
 }
 
 func (d *DB) CountNewCards(userID int64) (int, error) {
+	remaining, err := d.remainingNewCardsToday(userID)
+	if err != nil {
+		return 0, err
+	}
+	// The answer is capped at today's allowance, so stop counting there.
 	var count int
-	err := d.db.QueryRow(
-		`SELECT COUNT(*)
+	err = d.db.QueryRow(
+		`SELECT COUNT(*) FROM (
+		 SELECT 1
 		   FROM cards c
 		   JOIN card_state cs ON cs.card_id = c.id
 		  WHERE c.user_id = ?
@@ -3183,20 +3379,11 @@ func (d *DB) CountNewCards(userID int64) (int, error) {
 		        SELECT 1 FROM user_ignored_lemmas ui
 		         WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
 		    )
-		    AND NOT `+suppressedCardPredicate("c"),
-		userID,
+		    AND NOT `+suppressedCardPredicate("c")+`
+		  LIMIT ?)`,
+		userID, remaining,
 	).Scan(&count)
-	if err != nil {
-		return 0, err
-	}
-	remaining, err := d.remainingNewCardsToday(userID)
-	if err != nil {
-		return 0, err
-	}
-	if count > remaining {
-		count = remaining
-	}
-	return count, nil
+	return count, err
 }
 
 func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*ReviewCard, error) {
@@ -3558,26 +3745,8 @@ func (d *DB) CardsInReview(userID int64) (int, error) {
 	// could exceed due + new with no single query being wrong - the kind of
 	// discrepancy that reads as a bug in the scheduler rather than in the
 	// counting.
-	var count int
-	err := d.db.QueryRow(
-		`SELECT COUNT(*)
-		   FROM cards c
-		   JOIN card_state cs ON cs.card_id = c.id
-		  WHERE c.user_id = ?
-		    AND c.mwe_id IS NULL
-		    AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)
-		    AND NOT EXISTS (
-		        SELECT 1 FROM user_known_lemmas uk
-		         WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos
-		    )
-		    AND NOT EXISTS (
-		        SELECT 1 FROM user_ignored_lemmas ui
-		         WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
-		    )
-		    AND NOT `+suppressedCardPredicate("c"),
-		userID,
-	).Scan(&count)
-	return count, err
+	_, inReview, err := d.CountReviewCards(userID)
+	return inReview, err
 }
 
 func (d *DB) MarkCardKnown(userID, cardID int64) error {
