@@ -234,10 +234,11 @@ func fillAwkwardDecks(t *testing.T, db *DB, r *rand.Rand) {
 		SELECT 1 + (o.rowid + %d) %% %d, d.lang, CASE WHEN o.surface <> '' THEN lower(o.surface) ELSE lower(o.lemma) END, o.lemma, o.pos
 		  FROM occurrence o JOIN decks d ON d.id = o.deck_id WHERE (o.rowid + %d) %% 3 > 0`, r.Intn(users), users, r.Intn(3)))
 	// New, introduced, answered; due by date, due without a date, not due.
-	deckTotalsExec(t, db, `INSERT OR REPLACE INTO card_state(card_id, introduced_at, last_answer_at, next_due) SELECT id,
-		CASE WHEN id % 3 = 0 THEN '2026-01-01 00:00:00' END,
-		CASE WHEN id % 4 = 0 THEN '2026-01-01 00:00:00' END,
-		CASE id % 5 WHEN 0 THEN '2999-01-01 00:00:00' WHEN 1 THEN NULL ELSE '2026-01-02 00:00:00' END FROM cards`)
+	deckTotalsExec(t, db, `INSERT OR IGNORE INTO card_state(card_id) SELECT id FROM cards`)
+	deckTotalsExec(t, db, `UPDATE card_state SET
+		introduced_at = CASE WHEN card_id % 3 = 0 THEN '2026-01-01 00:00:00' END,
+		last_answer_at = CASE WHEN card_id % 4 = 0 THEN '2026-01-01 00:00:00' END,
+		next_due = CASE card_id % 5 WHEN 0 THEN '2999-01-01 00:00:00' WHEN 1 THEN NULL ELSE '2026-01-02 00:00:00' END`)
 }
 
 func quarantineAwkwardWords(t *testing.T, db *DB, r *rand.Rand) {
