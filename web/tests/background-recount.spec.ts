@@ -279,6 +279,22 @@ test('a recount that says the session ended takes the word buttons away', async 
   await expect(page.locator('#word-table-body tr', { hasText: 'koira' })).toBeVisible();
 });
 
+test('a recount that says the session ended takes the buttons out of the open reading popover', async ({ page }) => {
+  const me = await stubMe(page);
+  await openWords(page);
+  await page.locator('#results-tab-read').click();
+  await page.locator('.read-token', { hasText: 'kissa' }).click();
+  const popover = page.locator('#read-popover');
+  me.hold = true;
+  me.signedIn = false;
+  await popover.locator('[data-read-action="known"]').click();
+  await expect(popover.locator('[data-read-action="known"]')).toHaveText('Known');
+  await expect.poll(() => me.held.length).toBe(1);
+  await me.release();
+  await expect(popover.locator('[data-read-action]')).toHaveCount(0);
+  await expect(popover).toContainText('Create an account');
+});
+
 test('the recount leaves the card, the deck filter and the focus alone', async ({ page }) => {
   const me = await stubMe(page);
   const review = await openReview(page);
