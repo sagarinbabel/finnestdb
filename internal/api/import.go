@@ -59,6 +59,8 @@ func (a *API) HandleImportExtract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w, done := a.slowLines.allow(w, r, auth)
+	defer done()
 	r.Body = http.MaxBytesReader(w, r.Body, maxImportUploadBytes)
 	if err := r.ParseMultipartForm(maxImportUploadBytes); err != nil {
 		http.Error(w, "Invalid upload (too large or malformed)", http.StatusBadRequest)
