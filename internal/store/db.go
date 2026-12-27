@@ -819,6 +819,11 @@ func (d *DB) initSchema() error {
 	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(lower(email))`); err != nil {
 		return err
 	}
+	// Finds one learner's decks without reading everyone's. Only user_id: a
+	// second column would reorder decks that were created at the same moment.
+	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_decks_user ON decks(user_id)`); err != nil {
+		return err
+	}
 	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_card_state_introduced_at ON card_state(introduced_at) WHERE introduced_at IS NOT NULL`); err != nil {
 		return err
 	}
@@ -3333,10 +3338,10 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	// "Studied" deck = owned by the user OR added to their studying list via
 	// the official-deck catalog (user_deck_subscriptions). Examples and source
 	// titles only come from studied decks; other users' private decks stay
-	// invisible.
-	studiedDeckClause := `(d.user_id = c.user_id
-		OR EXISTS (SELECT 1 FROM user_deck_subscriptions s
-		            WHERE s.user_id = c.user_id AND s.deck_id = d.id))`
+	// invisible. Written as IN, not "owned OR subscribed", because SQLite can
+	// use no index for that OR; a deck that is both still counts once.
+	studiedDeckClause := `d.id IN (SELECT id FROM decks WHERE user_id = c.user_id
+		UNION ALL SELECT deck_id FROM user_deck_subscriptions WHERE user_id = c.user_id)`
 
 	// Choose the card first, then look up its example and title. Selected
 	// alongside the candidates, those subqueries ran again for every card that
@@ -3464,13 +3469,14 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 		}
 	}
 
+	// CROSS JOIN makes SQLite start from the studied decks, not from every
+	// user's occurrences.
 	countRows, err := d.db.Query(
 		`SELECT d.title, COUNT(*)
-		   FROM occurrence o
-		   JOIN decks d ON d.id = o.deck_id
-		  WHERE (d.user_id = ?
-		         OR EXISTS (SELECT 1 FROM user_deck_subscriptions s
-		                     WHERE s.user_id = ? AND s.deck_id = d.id))
+		   FROM decks d
+		  CROSS JOIN occurrence o ON o.deck_id = d.id
+		  WHERE d.id IN (SELECT id FROM decks WHERE user_id = ?
+		                 UNION ALL SELECT deck_id FROM user_deck_subscriptions WHERE user_id = ?)
 		    AND d.lang = ?
 		    AND o.lemma = ?
 		    AND o.pos = ?
