@@ -1300,6 +1300,7 @@ function closeMobileNav() {
     document.body.classList.remove('nav-open');
 }
 let signinMode = 'login';
+let signingIn = false; // it opens the next page itself, once it knows who signed in
 function setSigninMode(mode) {
     signinMode = mode;
     const heading = document.getElementById('signin-heading');
@@ -1369,6 +1370,7 @@ function initSigninForm() {
         submitBtn.disabled = true;
         const origLabel = submitBtn.textContent || '';
         submitBtn.textContent = signinMode === 'register' ? 'Creating account…' : 'Signing in…';
+        signingIn = true;
         try {
             const endpoint = signinMode === 'register' ? '/api/auth/register' : '/api/auth/login';
             const resp = await fetch(endpoint, {
@@ -1385,8 +1387,14 @@ function initSigninForm() {
             if (!data.authenticated || !data.user) {
                 throw new Error('Sign-in failed');
             }
-            // Refresh /api/me so we get the dashboard payload too.
-            await fetchMe();
+            // Who it is comes first; the counts follow, as when the app opens.
+            const signedOutRecount = recounting;
+            const session = fetchMe(false, true);
+            const counts = refreshDashboardSoon();
+            await session;
+            // If that reply was lost, the counts name the user too, unless they were asked for before signing in.
+            if (!state.user)
+                await (signedOutRecount ? fetchMe() : counts);
             showToast(signinMode === 'register' ? `Welcome, ${data.user.email}` : `Welcome back, ${data.user.email}`, 'success');
             // Carry-forward (USER_FLOWS "Carry-forward of anonymous parses"):
             // if the visitor had a parse open before signing in, return them to
@@ -1398,6 +1406,7 @@ function initSigninForm() {
             errorEl.classList.remove('hidden');
         }
         finally {
+            signingIn = false;
             submitBtn.disabled = false;
             submitBtn.textContent = origLabel;
         }
@@ -1704,7 +1713,8 @@ function showNewCounts(languageChanged, firstCounts) {
     }
     const route = currentRoute();
     if (!isRouteAllowed(route).allowed) {
-        renderRoute(); // the session ended
+        if (!signingIn)
+            renderRoute(); // the session ended
     }
     else if (languageChanged) {
         onActiveLanguageChanged(); // switched in another tab
