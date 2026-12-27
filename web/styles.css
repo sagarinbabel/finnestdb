@@ -5556,6 +5556,9 @@ h2 {
 }
 .read-para { margin: 0 0 1.1rem; }
 .read-para:last-child { margin-bottom: 0; }
+/* Text whose words are not buttons yet: as wide as with .read-token's padding, so
+   that lines don't wrap anew when they become buttons. */
+.read-piece { word-spacing: 2px; }
 .read-empty { color: var(--text-secondary); font-style: italic; }
 
 /* Tappable word span. Base = a "new" (unknown, no card) word gets a soft accent
