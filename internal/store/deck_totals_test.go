@@ -349,15 +349,152 @@ func TestDeckListsReadTheStoredTotals(t *testing.T) {
 		t.Fatalf("stored totals not used: words %d tokens %d public words %d", stats.Unique, stats.TotalTokens, public.Unique)
 	}
 
-	// Quarantine elsewhere leaves them in use; in this language it cannot.
-	deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES ('ET', 'koira', '', '', 'quarantined')`)
-	if stats, _ = list(); stats.Unique != 77 {
-		t.Fatalf("Estonian quarantine changed a Finnish deck: %+v", stats)
+	// Hidden words come off the stored totals when that is exact. Otherwise the
+	// deck is counted, which gives its real numbers: 3 words in 4 places.
+	for _, tc := range []struct {
+		hidden, deck  string // correction issues as (lang, norm_surface, lemma, pos), and a change to the deck
+		words, tokens int
+	}{
+		{"('ET', 'koira', '', ''), ('ET', 'koira', 'koira', 'NOUN')", "", 77, 88},
+		{"('FI', 'x', 'koira', ''), ('FI', 'x', '', 'NOUN')", "", 77, 88},
+		{"('FI', 'x', 'kuu', 'NOUN')", "", 77, 88},
+		{"('FI', 'x', 'koira', 'NOUN'), ('FI', 'y', 'koira', 'NOUN')", "", 76, 86},
+		{"('FI', 'x', 'koira', 'NOUN'), ('FI', 'x', 'maa', 'NOUN')", "", 75, 85},
+		{"('FI', 'koira', '', '')", "", 3, 3},
+		{"('FI', 'x', 'koira', 'NOUN')", "token_count = 87", 2, 2},
+		// As many hidden words as rows: counting is no slower.
+		{"('FI', 'x', 'koira', 'NOUN'), ('FI', 'x', 'a', 'X'), ('FI', 'x', 'b', 'X'), ('FI', 'x', 'c', 'X')", "token_count = 4, occurrence_count = 4", 2, 2},
+	} {
+		deckTotalsExec(t, db, `DELETE FROM correction_issues`)
+		deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos) VALUES `+tc.hidden)
+		deckTotalsExec(t, db, `UPDATE correction_issues SET status = 'quarantined'`)
+		deckTotalsExec(t, db, `UPDATE decks SET token_count = 88, occurrence_count = 88`)
+		if tc.deck != "" {
+			deckTotalsExec(t, db, `UPDATE decks SET `+tc.deck)
+		}
+		if stats, _ = list(); stats.Unique != tc.words || stats.TotalTokens != tc.tokens {
+			t.Errorf("hiding %s, %s: %d words in %d places, want %d in %d", tc.hidden, tc.deck, stats.Unique, stats.TotalTokens, tc.words, tc.tokens)
+		}
 	}
-	deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES ('FI', 'koira', '', '', 'quarantined')`)
-	if stats, _ = list(); stats.Unique != 3 || stats.TotalTokens != 3 {
-		t.Fatalf("quarantined surface not taken out: %+v", stats)
+}
+
+// decksReadFromTotals tells which of an account's decks are listed from their
+// stored totals: those whose number of words changes when the totals do.
+func decksReadFromTotals(t *testing.T, db *DB, userID int64) map[int64]bool {
+	t.Helper()
+	read := map[int64]bool{}
+	before, err := db.GetUserDeckStats(userID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	deckTotalsExec(t, db, `UPDATE decks SET word_count = word_count + 1000`)
+	after, err := db.GetUserDeckStats(userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deckTotalsExec(t, db, `UPDATE decks SET word_count = word_count - 1000`)
+	for i, d := range before {
+		read[d.ID] = after[i].Unique != d.Unique
+	}
+	return read
+}
+
+// Words are hidden in every way there is, in random decks, and the lists are
+// compared with the plain count. Taking a hidden word off the totals too often,
+// not at all, or where that is not exact shows as a wrong number.
+func TestHiddenWordsComeOffTheTotals(t *testing.T) {
+	// A random word that is in a deck, and all the words of a random deck.
+	const words = `SELECT d.lang, lower(o.surface) AS surface, o.lemma, o.pos FROM occurrence o JOIN decks d ON d.id = o.deck_id`
+	const word = `(` + words + ` ORDER BY o.rowid * ?1 % 1009 LIMIT 1)`
+	ways := []struct{ name, issues string }{ // lang, norm_surface, lemma, pos
+		{"word", `SELECT * FROM ` + word},
+		{"word reported for two surfaces", `SELECT lang, surface || n, lemma, pos FROM ` + word + `, (SELECT 1 AS n UNION SELECT 2)`},
+		{"whole deck", words + ` WHERE d.id = (SELECT deck_id FROM occurrence ORDER BY rowid * ?1 % 1009 LIMIT 1)`},
+		{"known words", `SELECT lang, 'x', lemma, pos FROM user_known_lemmas WHERE user_id = 1 + ?1 % 4`},
+		{"ignored words", `SELECT lang, 'x', lemma, pos FROM user_ignored_lemmas WHERE user_id = 1 + ?1 % 4`},
+		{"word no deck has", `SELECT lang, surface, 'none', 'NOUN' FROM ` + word},
+		{"word in the other language", `SELECT CASE lang WHEN 'FI' THEN 'ET' ELSE 'FI' END, surface, lemma, pos FROM ` + word},
+		{"lemma without pos", `SELECT lang, surface, lemma, '' FROM ` + word},
+		{"pos without lemma", `SELECT lang, surface, '', pos FROM ` + word},
+		{"surface", `SELECT lang, surface, '', '' FROM ` + word},
+	}
+	// What a listed deck (?1) can have in it for an account (?2).
+	const hidden = ` FROM occurrence o JOIN decks d ON d.id = o.deck_id WHERE d.id = ?1 AND ?2 > 0 AND ` + countedSuppressedOccurrence
+	onList := func(table string) string {
+		return ` AND EXISTS (SELECT 1 FROM ` + table + ` u WHERE u.user_id = ?2 AND u.lang = d.lang AND u.lemma = o.lemma AND u.pos = o.pos)`
+	}
+	contents := map[string]string{
+		"hidden word":          `SELECT COUNT(*)` + hidden,
+		"no hidden word":       `SELECT COUNT(*) = 0` + hidden,
+		"several hidden words": `SELECT COUNT(DISTINCT o.lemma || '/' || o.pos) > 1` + hidden,
+		"repeated hidden word": `SELECT COUNT(*) FROM (SELECT 1` + hidden + ` GROUP BY o.lemma, o.pos HAVING COUNT(*) > 1)`,
+		"word hidden twice": `SELECT COUNT(*)` + hidden + ` AND 1 < (SELECT COUNT(*) FROM correction_issues q
+			WHERE q.status = 'quarantined' AND q.lang = d.lang AND q.lemma = o.lemma AND q.pos = o.pos)`,
+		"only hidden words":        `SELECT COUNT(*) > 0 AND COUNT(*) = (SELECT COUNT(*) FROM occurrence WHERE deck_id = ?1)` + hidden,
+		"known hidden word":        `SELECT COUNT(*)` + hidden + onList("user_known_lemmas"),
+		"ignored hidden word":      `SELECT COUNT(*)` + hidden + onList("user_ignored_lemmas"),
+		"several senses, a hidden": `SELECT COUNT(*)` + hidden + ` AND d.occurrence_count > d.token_count`,
+		"no totals, a hidden word": `SELECT COUNT(*)` + hidden + ` AND d.occurrence_count IS NULL`,
+		"no words":                 `SELECT NOT EXISTS (SELECT 1 FROM occurrence WHERE deck_id = ?1) AND ?2 > 0`,
+	}
+
+	seen := map[string]int{}
+	for seed := int64(1); seed <= 20; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		db := newTestDB(t)
+		fillAwkwardDecks(t, db, r)
+		// Every other deck repeats a few words, as books do.
+		deckTotalsExec(t, db, `UPDATE OR REPLACE occurrence SET pos = 'NOUN',
+			lemma = CASE token_ix % 3 WHEN 0 THEN 'koira' WHEN 1 THEN 'maa' ELSE 'kuu' END WHERE deck_id % 2 = 0`)
+		if err := EnsureDeckTotals(db.db); err != nil {
+			t.Fatal(err)
+		}
+		for round := 0; round < 6; round++ {
+			when := fmt.Sprintf("seed %d, round %d", seed, round)
+			deckTotalsExec(t, db, `UPDATE correction_issues SET status = 'fixed'`)
+			for n := 1 + r.Intn(3); n > 0; n-- {
+				way := ways[r.Intn(len(ways))]
+				deckTotalsExec(t, db, `INSERT OR IGNORE INTO correction_issues(lang, norm_surface, lemma, pos, parser, status)
+					SELECT *, ?1, 'quarantined' FROM (`+way.issues+`)`, r.Intn(1008)+1)
+				when += ", " + way.name
+				seen[way.name]++
+			}
+			if round == 5 {
+				deckTotalsExec(t, db, `UPDATE decks SET word_count = NULL, token_count = NULL, occurrence_count = NULL WHERE id = 2`)
+			}
+			requireCountedDeckNumbers(t, db, when)
+
+			for userID := int64(1); userID <= 4; userID++ {
+				for deckID, fromTotals := range decksReadFromTotals(t, db, userID) {
+					how := "counted: "
+					if fromTotals {
+						how = "from totals: "
+					}
+					for name, query := range contents {
+						if deckTotalsInt(t, db, query, deckID, userID) > 0 {
+							seen[how+name]++
+						}
+					}
+				}
+			}
+		}
+	}
+	// The comparison proves nothing about cases the random data never reached.
+	for _, way := range ways {
+		if seen[way.name] == 0 {
+			t.Errorf("never hidden: %s", way.name)
+		}
+	}
+	for name := range contents {
+		how := "from totals: "
+		if strings.Contains(name, ", a hidden") {
+			how = "counted: "
+		}
+		if seen[how+name] == 0 {
+			t.Errorf("not covered, %s%s", how, name)
+		}
+	}
+	t.Log(seen)
 }
 
 // Every occurrence lookup that grows with the learner's words must name the
@@ -365,6 +502,8 @@ func TestDeckListsReadTheStoredTotals(t *testing.T) {
 func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 	db := newTestDB(t)
 	for name, query := range map[string]string{"own": userDeckStatsQuery(), "public": publicDecksQuery} {
+		// Covered, due and hidden words. The public list looks no words up.
+		lookups := map[string]int{"own": 3, "public": 0}[name]
 		rows, err := db.db.Query(`EXPLAIN QUERY PLAN `+query, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -380,8 +519,8 @@ func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 		}
 		rows.Close()
 		text := strings.Join(plan, "\n")
-		if name == "own" && !strings.Contains(text, "(deck_id=? AND lemma=? AND pos=?)") {
-			t.Errorf("%s: listed words are not looked up in the deck by index\n%s", name, text)
+		if n := strings.Count(text, "(deck_id=? AND lemma=? AND pos=?)"); n != lookups {
+			t.Errorf("%s: %d kinds of words are looked up in the deck by index, want %d\n%s", name, n, lookups, text)
 		}
 		for _, table := range []string{"o", "c", "cs", "u", "s", "i"} {
 			for _, line := range plan {

@@ -1991,17 +1991,42 @@ func userDeckStatsQuery() string {
 	            AND NOT ` + onList("user_ignored_lemmas", "due", "due.lang") + `
 	          ORDER BY lang, lemma, pos)
 	 ),
+	 -- Words that quarantined issues hide whole, each once.
+	 hidden_words AS MATERIALIZED (
+	     SELECT DISTINCT lang, lemma, pos FROM correction_issues
+	      WHERE status = 'quarantined' AND lemma <> '' AND pos <> ''
+	 ),
 	 shown AS MATERIALIZED (
 	     SELECT d.*, ` + subscribed + ` AS subscribed, ` + longDeckExpr + ` AS long_deck,
-	            -- Stored totals count every row, so they do not apply while
-	            -- quarantined issues hide some rows in this language.
+	            -- Stored totals count every row, so hidden words are taken off
+	            -- them below. That is exact while no surface is hidden in this
+	            -- language (its rows can be part of a word) and each position has
+	            -- one row, and pays off while the deck is longer than the list
+	            -- of hidden words. Otherwise the deck's rows are counted.
 	            d.occurrence_count IS NOT NULL
-	            AND NOT EXISTS (
-	                SELECT 1 FROM correction_issues ci
-	                 WHERE ci.status = 'quarantined' AND ci.lang = d.lang
+	            AND d.lang NOT IN (
+	                SELECT lang FROM correction_issues
+	                 WHERE status = 'quarantined' AND lemma = '' AND pos = '')
+	            AND (d.lang NOT IN (SELECT lang FROM hidden_words)
+	                 OR (d.occurrence_count = d.token_count
+	                     AND d.occurrence_count > (SELECT COUNT(*) FROM hidden_words))
 	            ) AS use_totals
 	       FROM decks d
 	      WHERE d.user_id = ?1 OR ` + subscribed + `
+	 ),
+	 -- n: rows of a hidden word that the stored totals of the deck include.
+	 hidden_hits AS MATERIALIZED (
+	     SELECT m.id AS deck_id, (
+	                SELECT COUNT(*) FROM occurrence o
+	                 WHERE o.deck_id = m.id AND o.lemma = q.lemma AND o.pos = q.pos
+	            ) AS n
+	       FROM shown m
+	      CROSS JOIN hidden_words q ON q.lang = m.lang
+	      WHERE m.use_totals
+	 ),
+	 hidden AS MATERIALIZED (
+	     SELECT deck_id, COUNT(*) AS words, SUM(n) AS tokens
+	       FROM hidden_hits WHERE n > 0 GROUP BY deck_id
 	 ),
 	 ` + deckListedWords + `,
 	 -- n: rows of a covered word in the deck, or 1 for a word with a due card
@@ -2027,14 +2052,14 @@ func userDeckStatsQuery() string {
 	       FROM hits WHERE n > 0 GROUP BY deck_id
 	 )
 	 SELECT m.id, m.user_id, m.title, m.lang, m.is_public, m.created_at, m.subscribed,
-	        CASE WHEN m.use_totals THEN m.word_count ELSE (
+	        CASE WHEN m.use_totals THEN m.word_count - COALESCE(h.words, 0) ELSE (
 	            SELECT COUNT(*) FROM (
 	                SELECT DISTINCT o.lemma, o.pos FROM occurrence o
 	                 WHERE o.deck_id = m.id AND ` + shownIn("m.lang") + `)
 	        ) END AS unique_count,
 	        COALESCE(t.known, 0) AS known_count,
 	        COALESCE(t.due, 0) AS due_count,
-	        CASE WHEN m.use_totals THEN m.token_count ELSE (
+	        CASE WHEN m.use_totals THEN m.token_count - COALESCE(h.tokens, 0) ELSE (
 	            SELECT COUNT(*) FROM (
 	                SELECT DISTINCT o.sentence_id, o.token_ix FROM occurrence o
 	                 WHERE o.deck_id = m.id AND ` + shownIn("m.lang") + `)
@@ -2049,6 +2074,7 @@ func userDeckStatsQuery() string {
 	        ) END AS covered_token_count
 	   FROM shown m
 	   LEFT JOIN tally t ON t.deck_id = m.id
+	   LEFT JOIN hidden h ON h.deck_id = m.id
 	  ORDER BY m.created_at DESC, m.id DESC`
 }
 
