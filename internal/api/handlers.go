@@ -2554,12 +2554,19 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
+	// Stop as soon as the client leaves, so the slot goes to someone who is
+	// still waiting. Safe here because this handler only reads.
+	a = a.forRequest(r)
+
 	var parsed *parsecore.ParseResult
 	var parseErr error
 	if hasChapters {
 		parsed, parseErr = a.analyzeChapters(a.store, req.Lang, req.Chapters, req.Parser)
 	} else {
 		parsed, parseErr = a.analyze(a.store, req.Lang, req.Text, req.Parser)
+	}
+	if stopIfAbandoned(w, r) {
+		return
 	}
 	if parseErr != nil {
 		status := http.StatusInternalServerError
@@ -2584,6 +2591,9 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	uniqueForms := collectSurfaceForms(parsed.Sentences)
 	dictCandidates := a.store.BatchLookupAllForms(uniqueForms, req.Lang, parsed.Parser)
 	dictCandidates, dictGlosses, checkedGlossKeys := a.filterLowValueDictAlternatives(dictCandidates, req.Lang)
+	if stopIfAbandoned(w, r) {
+		return
+	}
 	parserWords := parsed.Words
 	parserChapterWords := make([][]parsecore.WordEntry, len(parsed.Chapters))
 	if hasChapters {
@@ -2598,6 +2608,9 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	// tokens. dictCandidates and the already-merged gloss map are reused.
 	if hasChapters {
 		for i := range parsed.Chapters {
+			if stopIfAbandoned(w, r) {
+				return
+			}
 			chSentences := chapterSentenceSubset(parsed.Sentences, i)
 			parsed.Chapters[i].Words = a.expandSentencesToWords(chSentences, parserChapterWords[i], parsed.Lang, dictCandidates, dictGlosses, checkedGlossKeys)
 			parsed.Chapters[i].LemmaCount = len(parsed.Chapters[i].Words)
@@ -2617,11 +2630,19 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	if auth != nil {
 		applyLemmaStatesInPlace(a.store, auth.UserID, parsed.Lang, parsed.Words)
 		for i := range parsed.Chapters {
+			if stopIfAbandoned(w, r) {
+				return
+			}
 			applyLemmaStatesInPlace(a.store, auth.UserID, parsed.Lang, parsed.Chapters[i].Words)
 		}
 		ambiguousSurfaces = a.ambiguousSurfacesFor(uniqueForms, parsed.Lang, parsed.Sentences)
 	}
 
+	// Must come last before the reply: a lookup cut short above leaves a
+	// partial result, which must never be sent.
+	if stopIfAbandoned(w, r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, ParseResponse{
 		Lang: parsed.Lang,
 		// ParseID is intentionally nil - /api/parse no longer persists.

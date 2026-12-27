@@ -26,6 +26,10 @@ type DB struct {
 	// JSON-parse cost.
 	lemOnce sync.Once
 	lem     *lemmatizer.Lemmatizer
+
+	// Set only on the per-request view ForRequest returns.
+	root *DB
+	ctx  context.Context
 }
 
 const DefaultParseSourceRetentionDays = 30
@@ -60,6 +64,9 @@ var ErrOverrideConflictsWithGold = errors.New("accepted correction contradicts t
 // chain. Both FI and ET share one loaded instance - the per-language
 // analysis maps are read-only after lemmatizer.New() returns.
 func (d *DB) fstLemmatizer() *lemmatizer.Lemmatizer {
+	if d.root != nil {
+		return d.root.fstLemmatizer()
+	}
 	d.lemOnce.Do(func() {
 		l, err := lemmatizer.New()
 		if err != nil {
