@@ -3,6 +3,10 @@ package epub
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -347,5 +351,100 @@ func TestExtractChaptersTitlePreference(t *testing.T) {
 	}
 	if !strings.Contains(chapters[0].Text, "Body.") {
 		t.Fatalf("chapter[0].Text missing body: %q", chapters[0].Text)
+	}
+}
+
+// readLog remembers which bytes of the EPUB were read.
+type readLog struct {
+	io.ReaderAt
+	reads [][2]int64
+}
+
+func (l *readLog) ReadAt(p []byte, off int64) (int, error) {
+	l.reads = append(l.reads, [2]int64{off, off + int64(len(p))})
+	return l.ReaderAt.ReadAt(p, off)
+}
+
+// The page leaves pictures, fonts, sound and film out of the EPUB it uploads
+// (EPUB_LEFT_OUT in web/app.ts). If this package starts to read one of those
+// kinds, learners would silently get another text than the book holds: take the
+// kind off that list first.
+func TestExtractNeverReadsWhatThePageLeavesOut(t *testing.T) {
+	page, err := os.ReadFile("../../web/app.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := regexp.MustCompile(`const EPUB_LEFT_OUT = /\\\.\(([a-z0-9|]+)\)\$/i;`).FindSubmatch(page)
+	if list == nil {
+		t.Fatal("EPUB_LEFT_OUT not found in web/app.ts, or no longer a plain list of extensions")
+	}
+
+	// Every left-out file holds readable text and is listed like a chapter.
+	const doc = `<html><head><title>T</title></head><body><p>Kissa juoksee metsässä.</p></body></html>`
+	names := []string{}
+	items, refs := "", ""
+	for i, ext := range append(strings.Split(string(list[1]), "|"), "xhtml") {
+		names = append(names, "OEBPS/f."+ext)
+		items += fmt.Sprintf(`<item id="i%d" href="f.%s" media-type="application/xhtml+xml"/>`, i, ext)
+		refs += fmt.Sprintf(`<itemref idref="i%d"/>`, i)
+	}
+	index := `<package><metadata><dc:title>Kirja</dc:title><meta name="cover" content="i0"/></metadata><manifest>` + items + `</manifest><spine>` + refs + `</spine></package>`
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	add := func(name, content string) {
+		w, err := zw.Create(name)
+		if err == nil {
+			_, err = w.Write([]byte(content))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range names {
+		add(name, doc)
+	}
+	add("OEBPS/content.opf", index)
+	add("META-INF/container.xml", `<container><rootfile full-path="OEBPS/content.opf"/></container>`)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, withIndex := range []bool{true, false} {
+		data := buf.Bytes()
+		if !withIndex { // the reader then walks all files instead of the spine
+			data = bytes.ReplaceAll(data, []byte("META-INF/container.xml"), []byte("META-INF/containerless"))
+		}
+		log := &readLog{ReaderAt: bytes.NewReader(data)}
+		chapters, err := ExtractChapters(log, int64(len(data)))
+		if err != nil || len(chapters) != 1 {
+			t.Fatalf("withIndex=%v: got %d chapters, err %v; want the .xhtml one", withIndex, len(chapters), err)
+		}
+		if meta, err := ExtractMetadata(log, int64(len(data))); err != nil || meta.Title != "Kirja" {
+			t.Fatalf("withIndex=%v: metadata %+v, err %v", withIndex, meta, err)
+		}
+
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range zr.File {
+			from, err := f.DataOffset()
+			if err != nil {
+				t.Fatal(err)
+			}
+			to := from + int64(f.CompressedSize64)
+			read := false
+			for _, r := range log.reads {
+				read = read || (r[0] < to && r[1] > from)
+			}
+			leftOut := strings.HasPrefix(f.Name, "OEBPS/f.") && f.Name != "OEBPS/f.xhtml"
+			if leftOut && read {
+				t.Errorf("withIndex=%v: %s was read, but the page never uploads it", withIndex, f.Name)
+			}
+			if f.Name == "OEBPS/f.xhtml" && !read {
+				t.Errorf("withIndex=%v: reading %s was not noticed, so this test proves nothing", withIndex, f.Name)
+			}
+		}
 	}
 }

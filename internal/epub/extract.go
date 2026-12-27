@@ -3,6 +3,9 @@
 // parser. The logic mirrors corpus_pipeline/cmd/extractcorpus/extract_epub.go
 // (which lives in a separate Go module) but is scoped to one in-memory book
 // at a time rather than walking a corpus directory.
+//
+// The page uploads EPUBs without the file kinds in EPUB_LEFT_OUT (web/app.ts).
+// To read one of those kinds here, take it off that list first.
 package epub
 
 import (
