@@ -25,9 +25,7 @@ var scannedForeignKeys = map[string]string{
 	"parse_feedback(reviewed_by_user_id)": "one user per account delete",
 	"correction_issues(quarantined_by)":   "one user per account delete",
 	"correction_issues(fixed_by)":         "one user per account delete",
-	"parse_feedback(correction_issue_id)": "correction_issues rows are never deleted",
 	"parse_feedback(parse_session_id)":    "few sessions per account, few reports in all",
-	"user_deck_subscriptions(deck_id)":    "few decks per account",
 }
 
 // unindexedForeignKeys reads every foreign key from the schema and returns the
@@ -96,6 +94,74 @@ func TestForeignKeysOnDeletePathsAreIndexed(t *testing.T) {
 	}
 	if !found {
 		t.Error("a new table with an unindexed foreign key was not reported")
+	}
+}
+
+// Database files from before the correction ledger have no
+// parse_feedback.correction_issue_id until initSchema adds it. An index on it
+// created any earlier would stop the server from opening such a file at all.
+func TestReportIndexIsAddedToAnOldDatabase(t *testing.T) {
+	path := t.TempDir() + "/old.db"
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`
+		CREATE TABLE parse_feedback (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			parse_session_id INTEGER NOT NULL,
+			user_id INTEGER NOT NULL,
+			lang TEXT NOT NULL,
+			parser TEXT NOT NULL,
+			surface TEXT NOT NULL,
+			occurrence INTEGER NOT NULL DEFAULT 0,
+			original_lemma TEXT,
+			original_pos TEXT,
+			original_grammar_label TEXT,
+			proposed_lemma TEXT NOT NULL,
+			proposed_pos TEXT NOT NULL,
+			proposed_grammar_label TEXT,
+			flag_only INTEGER NOT NULL DEFAULT 0,
+			note TEXT,
+			status TEXT NOT NULL DEFAULT 'submitted',
+			review_note TEXT,
+			reviewed_by_user_id INTEGER,
+			reviewed_at DATETIME,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY(parse_session_id) REFERENCES parse_sessions(id),
+			FOREIGN KEY(user_id) REFERENCES users(id),
+			FOREIGN KEY(reviewed_by_user_id) REFERENCES users(id)
+		);
+		INSERT INTO parse_feedback (parse_session_id, user_id, lang, parser, surface, proposed_lemma, proposed_pos)
+		VALUES (1, 1, 'FI', 'custom', 'koirat', 'koira', 'NOUN')`); err != nil {
+		t.Fatal(err)
+	}
+	if columnExists(t, raw, "parse_feedback", "correction_issue_id") {
+		t.Fatal("the old table already has the column; the fixture is not testing anything")
+	}
+	raw.Close()
+
+	for _, open := range []string{"first", "second"} {
+		db, err := NewDB(path)
+		if err != nil {
+			t.Fatalf("%s open: %v", open, err)
+		}
+		var indexed string
+		if err := db.db.QueryRow(
+			`SELECT group_concat(name) FROM pragma_index_info('idx_parse_feedback_issue')`,
+		).Scan(&indexed); err != nil {
+			t.Fatalf("%s open: index missing: %v", open, err)
+		}
+		if indexed != "correction_issue_id" {
+			t.Errorf("%s open: index covers %q, want correction_issue_id", open, indexed)
+		}
+		var surface string
+		if err := db.db.QueryRow(
+			`SELECT surface FROM parse_feedback WHERE correction_issue_id IS NULL`,
+		).Scan(&surface); err != nil || surface != "koirat" {
+			t.Errorf("%s open: old report reads %q, %v", open, surface, err)
+		}
+		db.Close()
 	}
 }
 
@@ -283,7 +349,10 @@ func TestDeletesLeaveTheSameRowsWithAndWithoutIndexes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer plain.Close()
-			for _, index := range []string{"idx_occurrence_sentence", "idx_sentences_deck", "idx_review_log_card"} {
+			for _, index := range []string{
+				"idx_occurrence_sentence", "idx_sentences_deck", "idx_review_log_card",
+				"idx_parse_feedback_issue", "idx_user_deck_subscriptions_deck",
+			} {
 				if _, err := plain.db.Exec(`DROP INDEX ` + index); err != nil {
 					t.Fatal(err)
 				}

@@ -851,6 +851,9 @@ func (d *DB) initSchema() error {
 	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_review_log_card ON review_log(card_id)`); err != nil {
 		return err
 	}
+	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_user_deck_subscriptions_deck ON user_deck_subscriptions(deck_id)`); err != nil {
+		return err
+	}
 	// Backfill the invariant the cards_seed_card_state trigger now maintains,
 	// for cards inserted before the trigger existed. A no-op on a healthy
 	// database (the current one has zero stateless cards); cheap either way
@@ -1056,6 +1059,13 @@ func EnsureCorrectionIssueSchema(db *sql.DB) error {
 		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 			return err
 		}
+	}
+	// recountIssue looks reports up by issue, once per issue the deleted account
+	// had reported. This has to follow the ALTER: older DB files get the column
+	// only there.
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_parse_feedback_issue
+		ON parse_feedback(correction_issue_id)`); err != nil {
+		return err
 	}
 	return nil
 }
@@ -1732,10 +1742,12 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 // given user's parse_feedback rows are grouped into, so a caller that is about
 // to delete those rows can recompute the issues' derived counts afterwards.
 func collectAffectedIssueIDs(tx *sql.Tx, userID int64) ([]int64, error) {
+	// The unary + keeps SQLite off idx_parse_feedback_issue, which it would walk
+	// from end to end, fetching every row: slower than reading the table once.
 	rows, err := tx.Query(`
-		SELECT DISTINCT correction_issue_id
+		SELECT DISTINCT +correction_issue_id
 		  FROM parse_feedback
-		 WHERE correction_issue_id IS NOT NULL
+		 WHERE +correction_issue_id IS NOT NULL
 		   AND (user_id = ?
 		        OR parse_session_id IN (SELECT id FROM parse_sessions WHERE user_id = ?))`,
 		userID, userID)
