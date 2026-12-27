@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
+	"finnestdb/pkg/lemmatizer-fi-et/bintable"
 	"finnestdb/pkg/lemmatizer-fi-et/giellaltmap"
 	"finnestdb/pkg/lemmatizer-fi-et/hfstol"
 	"finnestdb/pkg/lemmatizer-fi-et/vfst"
@@ -33,10 +35,17 @@ func main() {
 		vfstPath   = flag.String("vfst", "", "path to mor.vfst (FI only; local-only, do not commit)")
 		hfstolPath = flag.String("hfstol", "", "path to .hfstol analyser (ET only; local-only, do not commit)")
 		wordlist   = flag.String("wordlist", "", "path to newline-delimited word list")
-		outPath    = flag.String("out", "", "output JSON path (default: stdout)")
+		outPath    = flag.String("out", "", "output JSON path; a .json file also gets its .bin beside it (default: stdout)")
+		fromJSON   = flag.String("from-json", "", "only write the .bin beside this existing {fi,et}_min.json; needs no analyser or wordlist")
 	)
 	flag.Parse()
 
+	if *fromJSON != "" {
+		if err := binFromJSON(*lang, *fromJSON); err != nil {
+			fatalf("%v", err)
+		}
+		return
+	}
 	if *wordlist == "" {
 		fatalf("-wordlist is required")
 	}
@@ -84,6 +93,43 @@ func main() {
 	if err := os.WriteFile(*outPath, b, 0o644); err != nil {
 		fatalf("write %s: %v", *outPath, err)
 	}
+	if strings.HasSuffix(*outPath, ".json") {
+		// Not fatal: the table is complete and the server can load it, and a
+		// failure here would stop scripts/setup-local.sh halfway.
+		if err := writeBin(*lang, *outPath, b); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: %s is complete, but its .bin is not: %v\n", *outPath, err)
+		}
+	}
+}
+
+// binFromJSON writes the .bin for a JSON table made earlier. The name must be
+// the one the server opens for lang, or a forgotten -lang would label an
+// Estonian table Finnish.
+func binFromJSON(lang, path string) error {
+	if want := strings.ToLower(lang) + "_min.json"; filepath.Base(path) != want {
+		return fmt.Errorf("-lang %s goes with %s, not %s", lang, want, filepath.Base(path))
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return writeBin(lang, path, b)
+}
+
+// writeBin converts a JSON table and writes the result beside it. The rename
+// keeps a server that starts meanwhile from reading half a file.
+func writeBin(lang, jsonPath string, src []byte) error {
+	bin, err := bintable.FromJSON(strings.ToUpper(lang), src)
+	if err != nil {
+		return fmt.Errorf("convert %s: %w", jsonPath, err)
+	}
+	path := bintable.PathFor(jsonPath)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, bin, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // analyzeWord runs the language-specific analyser for one surface form,

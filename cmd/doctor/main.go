@@ -29,6 +29,8 @@ import (
 	"sort"
 	"strings"
 
+	"finnestdb/pkg/lemmatizer-fi-et/bintable"
+
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -219,39 +221,63 @@ func checkDB(dbPath string) (check, []string, *check) {
 	return mainCheck, lines, nil
 }
 
+// fstTable describes how the server would load one language's words. ok is
+// false when it could not; slow is true when it would parse the JSON.
+func fstTable(jsonPath, lang string) (detail string, ok, slow bool) {
+	bin := bintable.PathFor(jsonPath)
+	_, err := bintable.Load(jsonPath, lang)
+	hasJSON := fileExists(jsonPath)
+	switch {
+	case err == nil && hasJSON:
+		return humanSize(jsonPath) + ", loads from " + humanSize(bin), true, false
+	case err == nil:
+		return humanSize(bin), true, false
+	case errors.Is(err, fs.ErrNotExist) && hasJSON:
+		return humanSize(jsonPath), true, true
+	case hasJSON:
+		return fmt.Sprintf("%s; %s is ignored: %v", humanSize(jsonPath), bin, err), true, true
+	case errors.Is(err, fs.ErrNotExist):
+		return "missing", false, false
+	default:
+		return fmt.Sprintf("%s is unusable: %v", bin, err), false, false
+	}
+}
+
 func checkFSTTables() check {
 	dir := "localdata/lemmatizer-fi-et/tables"
-	fi := filepath.Join(dir, "fi_min.json")
-	et := filepath.Join(dir, "et_min.json")
-	hasFI := fileExists(fi)
-	hasET := fileExists(et)
+	fi, hasFI, slowFI := fstTable(filepath.Join(dir, "fi_min.json"), "FI")
+	et, hasET, slowET := fstTable(filepath.Join(dir, "et_min.json"), "ET")
 
 	switch {
 	case hasFI && hasET:
-		return check{
+		c := check{
 			name:   "FST lemmatizer tables",
 			level:  levelOK,
-			detail: fmt.Sprintf("FI: %s\nET: %s", humanSize(fi), humanSize(et)),
+			detail: fmt.Sprintf("FI: %s\nET: %s", fi, et),
 		}
+		if slowFI || slowET {
+			c.hint = "`make gen-lemmatizer-bin` cuts seconds and hundreds of MB from the first parse after a restart"
+		}
+		return c
 	case hasFI:
 		return check{
 			name:   "FST lemmatizer tables",
 			level:  levelWarn,
-			detail: fmt.Sprintf("FI: %s\nET: missing", humanSize(fi)),
+			detail: fmt.Sprintf("FI: %s\nET: %s", fi, et),
 			hint:   "ET FST generator not yet wired; FI step 5 enabled, ET runs dict-only - see docs/FST_LEMMATIZER_ROADMAP.md",
 		}
 	case hasET:
 		return check{
 			name:   "FST lemmatizer tables",
 			level:  levelWarn,
-			detail: fmt.Sprintf("FI: missing\nET: %s", humanSize(et)),
+			detail: fmt.Sprintf("FI: %s\nET: %s", fi, et),
 			hint:   "regenerate FI: `make gen-lemmatizer-tables-fi VFST_PATH=...`",
 		}
 	default:
 		return check{
 			name:   "FST lemmatizer tables",
 			level:  levelWarn,
-			detail: "neither fi_min.json nor et_min.json present under " + dir,
+			detail: fmt.Sprintf("no usable table under %s\nFI: %s\nET: %s", dir, fi, et),
 			hint:   "FST step 5 disabled; runtime degrades to dict-only. To enable FI: install libvoikko, then `make gen-lemmatizer-tables-fi VFST_PATH=/path/to/mor.vfst`",
 		}
 	}

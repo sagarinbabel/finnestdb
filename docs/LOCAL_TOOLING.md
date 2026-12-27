@@ -32,6 +32,7 @@ run and the relevant lines have been read.
 | FI source analyzer | Voikko `mor.vfst` | `make doctor` checks common Homebrew/Linux locations. Pass as `VFST_PATH=...` when regenerating FI tables. |
 | ET source analyzer | `localdata/lemmatizer-fi-et/analyser-gt-desc.hfstol` | Canonical local-only location for Giellalt `lang-est` optimized lookup. Pass as `HFSTOL_PATH=...` only if using a noncanonical local copy. |
 | FST runtime tables | `localdata/lemmatizer-fi-et/tables/{fi_min.json,et_min.json}` | Loaded by runtime. If present, parser FST lookup works even if the original source analyzer is not present. |
+| Fast form of those tables | `localdata/lemmatizer-fi-et/tables/{fi_min.bin,et_min.bin}` | Optional. Same words, loaded in milliseconds. Made by `make gen-lemmatizer-bin`; works with or without the JSON beside it. |
 | Dictionary DB | `finnestdb.db` | Large local SQLite database, gitignored. In worktrees, symlink this from the main repo. |
 | Runtime artifacts | `localdata/` | Single gitignored root for generated tables, corpora, caches, and local-only data. |
 | Corpus pipeline venv | `corpus_pipeline/.venv/` | Separate from the repo-root NLP venv; used only by the tracked corpus pipeline. |
@@ -90,6 +91,13 @@ Estonian FST table, using a fallback path reported by `make doctor`:
 make gen-lemmatizer-tables-et HFSTOL_PATH=/absolute/path/to/analyser-gt-desc.hfstol
 ```
 
+Fast `.bin` form of the JSON tables you already have (the two targets above
+also write it):
+
+```sh
+make gen-lemmatizer-bin
+```
+
 External parser baselines:
 
 ```sh
@@ -105,8 +113,12 @@ the omorfi model to `~/.cache/omorfi/`, and validates both imports.
 
 - Missing source analyzer but present `fi_min.json` or `et_min.json`: runtime
   FST lookup can still work; only table regeneration is blocked.
-- Missing `fi_min.json` or `et_min.json`: the corresponding runtime FST step
-  is disabled, and parsing falls back to dictionary and rule-based paths.
+- Missing both forms of a table (`fi_min.json` and `fi_min.bin`, or the `et_`
+  pair): the corresponding runtime FST step is disabled, and parsing falls back
+  to dictionary and rule-based paths.
+- Missing or outdated `.bin` with the JSON present: everything works, but the
+  first parse after a restart takes seconds. `make build` or
+  `make gen-lemmatizer-bin` makes it.
 - Missing `omorfi` or `estnltk`: production parsing can still run; parser
   comparison baselines are unavailable until `make setup-nlp` succeeds.
 - Missing `finnestdb.db`: local app and dictionary-backed parser work are not

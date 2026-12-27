@@ -25,6 +25,9 @@ See also:
   `localdata/lemmatizer-fi-et/tables/`. Per-language coverage is
   independent: a deployment that has only `fi_min.json` works for FI
   and returns no analyses for ET.
+- `bintable/` - the compact `.bin` form of the same tables, used instead
+  of the JSON when it is present and intact. See
+  ["Binary tables"](#binary-tables).
 - `NewFromDir(dir string)` - explicit-path constructor used by tests
   (against [`testdata/lemmatizer/`](../testdata/lemmatizer/)) and by
   callers that don't want to touch env.
@@ -64,8 +67,9 @@ Not allowed in git:
 - `mor.vfst`, `analyser-gt-desc.hfstol`, `.hfst` files, or any other
   upstream analyser blob that directly ships the transducer.
 - The factual JSON tables generated from those analysers
-  (`{fi,et}_min.json` and any future production tables) - these belong
-  under `localdata/lemmatizer-fi-et/tables/`, gitignored.
+  (`{fi,et}_min.json` and any future production tables) and the `.bin`
+  files made from them - these belong under
+  `localdata/lemmatizer-fi-et/tables/`, gitignored.
 
 Maintainers may keep upstream analysers locally, for example under
 `localdata/` or via an absolute path passed to a generator command. The
@@ -84,15 +88,16 @@ internal/store.BatchLookupForms()
   |
   `-- pkg/lemmatizer-fi-et
         |
-        |-- New() reads localdata/lemmatizer-fi-et/tables/fi_min.json
-        |-- New() reads localdata/lemmatizer-fi-et/tables/et_min.json
+        |-- New() reads localdata/lemmatizer-fi-et/tables/fi_min.{bin,json}
+        |-- New() reads localdata/lemmatizer-fi-et/tables/et_min.{bin,json}
         `-- return []Analysis for exact surface-form matches
 ```
 
 The runtime path is deliberately simple:
 
 1. `lemmatizer.New()` (or `NewFromDir`) reads each language's table from
-   disk. Missing files degrade the language to "no analyses"; both
+   disk, from its `.bin` if that is usable and from the JSON otherwise.
+   Missing files degrade the language to "no analyses"; both
    files missing is a hard error.
 2. `Lemmatize("FI", word)` returns entries from the FI table.
 3. `Lemmatize("ET", word)` returns entries from the ET table.
@@ -102,6 +107,40 @@ If `New()` fails (for example, on a fresh clone where setup-local.sh
 hasn't generated tables yet), `internal/store` logs a single warning
 and falls back to the dict + case-suffix path. No transducer blob is
 opened at runtime.
+
+### Binary tables
+
+Parsing the full JSON tables takes seconds and hundreds of MB, and the first
+parse after every restart pays for it. `fi_min.bin` and `et_min.bin` hold the
+same words, sorted, in a form that is read as one block and searched in place.
+Candidate order is kept, because the first candidate wins ties.
+
+The JSON stays the source of truth. A `.bin` is used only when its checksum,
+format version, language and `Analysis` fields are right and it was made from
+the JSON beside it. Otherwise the server logs one line starting with
+`lemmatizer: ignoring` and loads the JSON. If the `.bin` is unusable and there
+is no JSON, loading fails with an error that names the `.bin`.
+
+"Made from the JSON beside it" means:
+
+- The JSON's size is compared on every load.
+- If the JSON is not older than the `.bin`, the whole JSON is also read and its
+  checksum compared. Copying files can scramble their dates; that costs this
+  extra read on each start, never wrong words.
+- Not caught: a different JSON of exactly the same size whose date is older
+  than the `.bin`. After restoring an old table by hand, run
+  `make gen-lemmatizer-bin`.
+
+`make build` (so also `make run`) and `scripts/setup-local.sh` make a `.bin`
+that is missing or older than its JSON. They check dates only, so a newer `.bin` that the server ignores for
+another reason stays until you run `make gen-lemmatizer-bin`; the log line and
+`make doctor` both say so.
+
+A `.bin` with no JSON beside it works, so a server can ship only the two small
+files. To go back to the JSON, delete the `.bin` files and restart without
+`make build` or `make run`, which would make them again.
+
+`corpus_pipeline` reads the JSON itself and still needs it.
 
 ### Store-level candidate merge
 
@@ -292,10 +331,11 @@ The Finnish generator:
 make gen-lemmatizer-tables-fi VFST_PATH=/absolute/path/to/mor.vfst
 ```
 
-That target writes two gitignored runtime artifacts:
+That target writes three gitignored runtime artifacts:
 
 - `localdata/lemmatizer-fi-et/wordlists/fi.txt`
 - `localdata/lemmatizer-fi-et/tables/fi_min.json`
+- `localdata/lemmatizer-fi-et/tables/fi_min.bin`
 
 If the FI wordlist is missing, the target first derives it from
 `finnestdb.db`:
@@ -353,6 +393,13 @@ current ET Make target still uses a smoke wordlist; production ET
 promotion still needs a production wordlist, provenance notes, row
 counts, and an eval gate before any accuracy claim is made from those
 local ET tables.
+
+If you already have the JSON tables, make only the `.bin` files. This needs
+neither the analysers nor a wordlist:
+
+```sh
+make gen-lemmatizer-bin
+```
 
 ## What the test fixtures prove
 

@@ -56,8 +56,17 @@ Install under `/opt/finnestdb` (the systemd units assume this layout):
   web/                                   # static assets, served by the app
   scripts/backup-db.sh
   finnestdb.db                           # restored production artifact
+  localdata/lemmatizer-fi-et/tables/     # fi_min.bin and et_min.bin, word tables
   backups/
 ```
+
+Make the word tables' `.bin` files with `make gen-lemmatizer-bin` where the
+JSON tables are, then copy them over. They work without the JSON, on any
+platform. Copy the JSON too (about 335 MB) if you want a fallback: the server
+uses it when a `.bin` is missing, damaged or outdated, at the cost of a slow
+first parse and far more memory. To turn the `.bin` files off, delete them and
+restart; that needs the JSON on the server. Set `LEMMATIZER_TABLES_DIR` to keep
+the tables elsewhere.
 
 Create a dedicated non-login user: `useradd --system --home /opt/finnestdb finnestdb`.
 

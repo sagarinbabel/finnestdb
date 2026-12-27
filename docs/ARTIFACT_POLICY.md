@@ -18,8 +18,8 @@ license technically permits redistribution. The motivation is twofold:
 - **Derived factual tables** generated offline from upstream analysers
   (e.g. `pkg/lemmatizer-fi-et/tables/*.json` produced by
   `cmd/genlemmatizertables` from Voikko's `mor.vfst` or Giellalt's
-  `analyser-gt-desc.hfstol`). These are upstream content reshaped, not
-  ours.
+  `analyser-gt-desc.hfstol`), and the `.bin` files made from them. These
+  are upstream content reshaped, not ours.
 - **Bulk corpora** scraped/downloaded from external sources, even when
   CC BY / public-domain (Gutenberg silver, kaikki.org dumps, Kotus
   sanalista, Ekilex public-word/details shards).
