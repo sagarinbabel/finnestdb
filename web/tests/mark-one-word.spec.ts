@@ -27,6 +27,13 @@ const ambiguous = [{
     { lemma: 'kuusi', pos: 'NUM', gloss: 'six', source: 'dict' },
     { lemma: 'kuusi', pos: 'NOUN', gloss: 'spruce', source: 'fst' },
   ],
+}, {
+  surface: 'kasvaa',
+  example: 'Pihalla kasvaa kuusi.',
+  candidates: [
+    { lemma: `rock'n"roll <b>&`, pos: 'NOUN', gloss: 'awkward to escape', source: 'dict' },
+    { lemma: 'kasvaa', pos: 'VERB', gloss: 'to grow', source: 'fst' },
+  ],
 }];
 
 const ok = (route: Route, body: unknown = {}) =>
@@ -43,26 +50,21 @@ async function openResults(page: Page, tab: 'words' | 'read'): Promise<void> {
     lang: 'FI', total_tokens: 11, parse_duration_ms: 5, words, ambiguous_surfaces: ambiguous,
   }));
   await page.route('**/api/lemma-state', (route) => ok(route));
+  // No click redraws every view any more, so hand the page's own full redraw to the tests.
+  await page.route('**/app.js*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}\nwindow.fullRedraw = () => refreshResultsViews();` });
+  });
 
   await page.goto('/#/inspect');
   await page.locator('#inspect-text').fill(sentence);
   await page.getByRole('button', { name: 'Parse text' }).click();
   await expect(page.locator('#results-page')).toHaveClass(/active/);
-  await page.locator('#results-tab-words').click();
-  // Selected now so that forceFullRedraw can select it again without changing anything.
-  await forceFullRedraw(page);
+  await forceFullRedraw(page); // ends the coverage bar's entrance animation
   await page.locator(`#results-tab-${tab}`).click();
 }
 
-// Selecting an already selected meaning changes no state but redraws every
-// view, and closing its panel redraws the table without it.
-async function forceFullRedraw(page: Page): Promise<void> {
-  const chip = page.locator('#word-table-body .ambiguity-chip').first();
-  await chip.dispatchEvent('click');
-  await page.locator('#word-table-body [data-pos="NOUN"] [data-ambiguity-action="notsure"]').first().dispatchEvent('click');
-  await chip.dispatchEvent('click');
-  await expect(page.locator('#word-table-body .ambiguity-panel')).toHaveCount(0);
-}
+const forceFullRedraw = (page: Page) => page.evaluate(() => (window as any).fullRedraw());
 
 const views = (page: Page) => page.evaluate(() =>
   Object.fromEntries(['word-table-body', 'read-text', 'coverage-reveal', 'results-help'].map(
@@ -81,7 +83,8 @@ async function expectSameAsFullRedraw(page: Page): Promise<void> {
   expect(await replacedNodes(page), 'rows or tokens that were rebuilt').toBe(0);
   const quick = await views(page);
   await forceFullRedraw(page);
-  expect(await replacedNodes(page), 'the full redraw must really rebuild').toBeGreaterThan(0);
+  const all = await page.evaluate(() => (window as any).kept.length);
+  expect(await replacedNodes(page), 'the full redraw must really rebuild everything').toBe(all);
   expect(quick).toEqual(await views(page));
   await rememberNodes(page);
 }
@@ -274,5 +277,25 @@ test('marks made in the Read view recolor only that word and match a full redraw
   await page.locator('#read-popover .ambiguity-candidate[data-pos="NUM"] .ambiguity-know-btn').click();
   await expect(page.locator('#read-popover .ambiguity-candidate[data-pos="NUM"]')).toHaveClass(/is-known/);
   await expect(token(page, 'kuusi')).toHaveClass(/is-known/);
+  await expectSameAsFullRedraw(page);
+});
+
+test('choosing a meaning in the Read view recolors only that word and matches a full redraw', async ({ page }) => {
+  await openResults(page, 'read');
+  await rememberNodes(page);
+
+  await expect(token(page, 'kasvaa')).toHaveClass(/is-new/);
+  await token(page, 'kasvaa').click();
+  const study = page.locator('#read-popover .ambiguity-candidate[data-pos="NOUN"] [data-ambiguity-action="study"]');
+  await study.click();
+  await expect(token(page, 'kasvaa')).toHaveClass(/is-learning/);
+  await expect(study).toHaveText(/Selected to study/);
+  await expect(token(page, 'kissan')).toHaveClass(/is-new/);
+  await expectSameAsFullRedraw(page);
+  await page.locator('#read-popover-close').click();
+
+  await token(page, 'kuusi').click();
+  await page.locator('#read-popover .ambiguity-candidate[data-pos="NUM"] [data-ambiguity-action="notsure"]').click();
+  await expect(page.locator('#read-popover .ambiguity-candidate[data-pos="NUM"] [data-ambiguity-action="study"]')).toHaveText(/Selected to study/);
   await expectSameAsFullRedraw(page);
 });
