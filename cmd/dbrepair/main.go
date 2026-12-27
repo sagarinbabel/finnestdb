@@ -319,6 +319,14 @@ func repair(db *sql.DB) error {
 		 WHERE cs.card_id IS NULL`); err != nil {
 		return err
 	}
+	// Only a state row that names its card's owner comes up for review. A
+	// database without these columns gets them when the server next starts.
+	if _, err := tx.Exec(`
+		UPDATE card_state
+		   SET (user_id, lang) = (SELECT c.user_id, c.lang FROM cards c WHERE c.id = card_state.card_id)
+		 WHERE user_id IS NULL`); err != nil && !strings.Contains(err.Error(), "no such column") {
+		return err
+	}
 
 	return tx.Commit()
 }

@@ -507,6 +507,9 @@ func (d *DB) initSchema() error {
 		next_due DATETIME,
 		last_answer_at DATETIME,
 		introduced_at DATETIME,
+		-- Copies of the card's own user_id and lang; see ensureReviewQueueIndex.
+		user_id INTEGER,
+		lang TEXT,
 		FOREIGN KEY(card_id) REFERENCES cards(id)
 	);
 
@@ -743,7 +746,8 @@ func (d *DB) initSchema() error {
 	-- occurrence surfaces rather than using the ids it just inserted). A
 	-- trigger makes it structurally true for every writer, including raw SQL
 	-- from the cmd/ tools, and makes that second bulk statement redundant
-	-- rather than load-bearing.
+	-- rather than load-bearing. ensureReviewQueueIndex then replaces it with one
+	-- that fills user_id and lang too, which an old card_state does not have yet.
 	CREATE TRIGGER IF NOT EXISTS cards_seed_card_state
 	AFTER INSERT ON cards
 	BEGIN
@@ -841,6 +845,9 @@ func (d *DB) initSchema() error {
 		 WHERE cs.card_id IS NULL`); err != nil {
 		return err
 	}
+	if err := d.ensureReviewQueueIndex(); err != nil {
+		return err
+	}
 	if err := EnsureDictMetadataSchema(d.db); err != nil {
 		return err
 	}
@@ -877,6 +884,84 @@ func (d *DB) initSchema() error {
 	}
 
 	return nil
+}
+
+// The review queue order: new cards first, then by due time, then by card id.
+// SQLite uses idx_card_state_queue only where a query spells these expressions
+// exactly as the index does, so both take them from here. To change one, give
+// the index a new name: CREATE INDEX IF NOT EXISTS keeps an old definition.
+const (
+	reviewQueueGroupExpr = `CASE WHEN last_answer_at IS NULL THEN 0 ELSE 1 END`
+	reviewQueueDueExpr   = `COALESCE(next_due, '1970-01-01 00:00:00')`
+)
+
+// ensureReviewQueueIndex lets GetNextReviewCard read a learner's cards in queue
+// order and stop at the first one that fits, instead of sorting all of them.
+// One index must hold the owner and the due time for that, and they live in
+// different tables, so card_state carries a copy of the card's user_id and
+// lang. The copy cannot go stale: a card never changes either.
+//
+// A row without the copy would never come up for review. The trigger that gives
+// every new card its state row fills it, also when an older server uses the same
+// file; the UPDATE fills rows from before that. Each step can be repeated, so a
+// start that was cut short is finished by the next one. This must run after the
+// rebuilds of cards and card_state, which drop the columns, the trigger and the
+// indexes.
+func (d *DB) ensureReviewQueueIndex() error {
+	for _, column := range []string{"user_id INTEGER", "lang TEXT"} {
+		if _, err := d.db.Exec(`ALTER TABLE card_state ADD COLUMN ` + column); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return err
+		}
+	}
+	if err := d.ensureSeedTriggerCopiesOwner(); err != nil {
+		return err
+	}
+	for _, stmt := range []string{
+		`UPDATE card_state
+		    SET (user_id, lang) = (SELECT c.user_id, c.lang FROM cards c WHERE c.id = card_state.card_id)
+		  WHERE user_id IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_card_state_queue
+		     ON card_state(user_id, ` + reviewQueueGroupExpr + `, ` + reviewQueueDueExpr + `, card_id, lang)`,
+		`CREATE INDEX IF NOT EXISTS idx_card_state_user_introduced
+		     ON card_state(user_id, introduced_at) WHERE introduced_at IS NOT NULL`,
+	} {
+		if _, err := d.db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureSeedTriggerCopiesOwner replaces the cards_seed_card_state trigger from
+// before card_state had an owner. One transaction, so no card can be added while
+// there is no trigger.
+func (d *DB) ensureSeedTriggerCopiesOwner() error {
+	var current int
+	if err := d.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'trigger' AND name = 'cards_seed_card_state' AND sql LIKE '%new.user_id%'`).Scan(&current); err != nil {
+		return err
+	}
+	if current > 0 {
+		return nil
+	}
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DROP TRIGGER IF EXISTS cards_seed_card_state`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		CREATE TRIGGER cards_seed_card_state
+		AFTER INSERT ON cards
+		BEGIN
+			INSERT OR IGNORE INTO card_state (card_id, user_id, lang, fsrs_json, next_due, last_answer_at)
+			VALUES (new.id, new.user_id, new.lang, NULL, NULL, NULL);
+		END`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // EnsureCorrectionBackpointerColumns backfills the feedback provenance columns
@@ -1943,8 +2028,8 @@ func ensureCard(q sqlReadWriter, userID int64, lang, surface, lemma, pos string)
 		return 0, err
 	}
 	if _, err := q.Exec(
-		`INSERT OR IGNORE INTO card_state (card_id, fsrs_json, next_due, last_answer_at) VALUES (?, NULL, NULL, NULL)`,
-		cardID,
+		`INSERT OR IGNORE INTO card_state (card_id, user_id, lang, fsrs_json, next_due, last_answer_at) VALUES (?, ?, ?, NULL, NULL, NULL)`,
+		cardID, userID, lang,
 	); err != nil {
 		return 0, err
 	}
@@ -2248,8 +2333,8 @@ func (d *DB) SubscribeUserToPublicDeck(userID, deckID int64) error {
 	//    state row was somehow missing). Matching on this deck's occurrence
 	//    (surface, lemma, pos) rows scopes the work to seeds we just made.
 	if _, err := tx.Exec(
-		`INSERT OR IGNORE INTO card_state (card_id, fsrs_json, next_due, last_answer_at)
-		 SELECT c.id, NULL, NULL, NULL
+		`INSERT OR IGNORE INTO card_state (card_id, user_id, lang, fsrs_json, next_due, last_answer_at)
+		 SELECT c.id, c.user_id, c.lang, NULL, NULL, NULL
 		   FROM cards c
 		  WHERE c.user_id = ? AND c.lang = ? AND c.mwe_id IS NULL
 		    AND EXISTS (
@@ -3233,14 +3318,16 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 		deckOccurrenceFilter = ` AND o.deck_id = ?`
 	}
 	if lang != "" {
-		langFilter = ` AND c.lang = ?`
+		langFilter = ` AND cs.lang = ?`
 	}
 	remainingNewCards, err := d.remainingNewCardsToday(userID)
 	if err != nil {
 		return nil, err
 	}
 	if remainingNewCards == 0 {
-		newCardFilter = ` AND cs.last_answer_at IS NOT NULL`
+		// With "= 1" SQLite stops seeing the index as sorted by this expression,
+		// and sorts every due card.
+		newCardFilter = ` AND ` + reviewQueueGroupExpr + ` >= 1`
 	}
 
 	// "Studied" deck = owned by the user OR added to their studying list via
@@ -3256,11 +3343,17 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	// beat the best one so far. CROSS JOIN makes SQLite start from the decks, so
 	// idx_occurrence_deck_lemma_pos applies; it otherwise scans every user's
 	// occurrences.
+	//
+	// The pick walks idx_card_state_queue, which is already in the ORDER BY
+	// order, and stops at the first card that passes. CROSS JOIN keeps SQLite
+	// from starting at cards and sorting them all. The deck filter comes before
+	// the word filters because in a small deck it rejects nearly every card.
 	query := `WITH pick AS MATERIALIZED (
 	          SELECT c.id
-	            FROM cards c
-	            JOIN card_state cs ON cs.card_id = c.id
-	           WHERE c.user_id = ?
+	            FROM card_state cs
+	      CROSS JOIN cards c ON c.id = cs.card_id AND c.user_id = cs.user_id
+	           WHERE cs.user_id = ?
+	             AND ` + reviewQueueDueExpr + ` <= CURRENT_TIMESTAMP` + newCardFilter + langFilter + deckFilter + `
 	             AND c.mwe_id IS NULL
 	             AND NOT EXISTS (
 	                 SELECT 1 FROM user_known_lemmas uk
@@ -3271,10 +3364,7 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	                  WHERE ui.user_id = c.user_id AND ui.lang = c.lang AND ui.lemma = c.lemma AND ui.pos = c.pos
 	             )
 	             AND NOT ` + suppressedCardPredicate("c") + `
-	             AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)` + newCardFilter + deckFilter + langFilter + `
-	        ORDER BY CASE WHEN cs.last_answer_at IS NULL THEN 0 ELSE 1 END,
-	                 COALESCE(cs.next_due, '1970-01-01 00:00:00') ASC,
-	                 c.id ASC
+	        ORDER BY ` + reviewQueueGroupExpr + `, ` + reviewQueueDueExpr + `, cs.card_id
 	           LIMIT 1)
 	          SELECT c.id, c.lang, c.surface_norm, c.lemma, c.pos, COALESCE(l.gloss, ''),
 	                 COALESCE((
@@ -3307,14 +3397,11 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	              ON l.lang = c.lang AND l.lemma = c.lemma AND l.pos = c.pos`
 
 	queryArgs := []any{userID}
-	if deckID != nil {
-		queryArgs = append(queryArgs, *deckID)
-	}
 	if lang != "" {
 		queryArgs = append(queryArgs, lang)
 	}
 	if deckID != nil {
-		queryArgs = append(queryArgs, *deckID, *deckID)
+		queryArgs = append(queryArgs, *deckID, *deckID, *deckID)
 	}
 
 	var card ReviewCard
@@ -4683,9 +4770,9 @@ func (d *DB) remainingNewCardsToday(userID int64) (int, error) {
 	var introducedToday int
 	err = d.db.QueryRow(
 		`SELECT COUNT(*)
-		   FROM cards c
-		   JOIN card_state cs ON cs.card_id = c.id
-		  WHERE c.user_id = ?
+		   FROM card_state cs
+	 CROSS JOIN cards c ON c.id = cs.card_id AND c.user_id = cs.user_id
+		  WHERE cs.user_id = ?
 		    AND c.mwe_id IS NULL
 		    AND cs.introduced_at IS NOT NULL
 		    AND date(cs.introduced_at) = date(CURRENT_TIMESTAMP)`,
