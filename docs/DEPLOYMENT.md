@@ -211,8 +211,15 @@ restarts** (it is computed at startup). The `systemctl restart finnestdb` step
 in "Deploying an update" is what publishes new asset hashes. If you sync new
 `web/` files but don't restart, `index.html` keeps stamping the old hashes.
 
+The deck reply (`GET /api/decks/{id}`) also carries an `ETag`, a hash of the whole
+reply, but with `Cache-Control: no-store`: a learner's deck must not stay in the
+browser's own cache after sign-out. The page keeps the last deck in memory and
+sends `If-None-Match` itself. If a proxy drops the tag, decks are simply
+downloaded in full each time.
+
 At the reverse proxy (`deploy/Caddyfile`), do **not** add caching directives for
-`index.html`; the app's own headers are authoritative. Verify after a deploy:
+`index.html` or `/api/`; the app's own headers are authoritative. Verify after a
+deploy:
 
 ```bash
 curl -sI https://<domain>/ | grep -i cache-control          # no-cache

@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1682,7 +1685,7 @@ func (a *API) HandleDeckByID(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		a.handleGetDeck(w, auth, deckID)
+		a.handleGetDeck(w, r, auth, deckID)
 	case http.MethodPatch:
 		var req UpdateDeckRequest
 		if !decodeJSONRequest(w, r, &req) {
@@ -1784,7 +1787,7 @@ type DeckDetailResponse struct {
 	Subscribed  bool        `json:"subscribed"`
 }
 
-func (a *API) handleGetDeck(w http.ResponseWriter, auth *AuthContext, deckID int64) {
+func (a *API) handleGetDeck(w http.ResponseWriter, r *http.Request, auth *AuthContext, deckID int64) {
 	details, err := a.store.GetDeckDetails(auth.UserID, deckID)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1834,7 +1837,7 @@ func (a *API) handleGetDeck(w http.ResponseWriter, auth *AuthContext, deckID int
 		words = append(words, entry)
 	}
 
-	writeJSON(w, http.StatusOK, DeckDetailResponse{
+	writeJSONIfChanged(w, r, DeckDetailResponse{
 		ID:          details.ID,
 		Title:       details.Title,
 		Lang:        details.Lang,
@@ -3268,6 +3271,31 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// writeJSONIfChanged answers 304 without a body when the page says it already
+// holds exactly this reply. The reply is worked out first either way, so the
+// page's copy is only used after checking who asks and what has changed.
+//
+// no-store, not "private, no-cache": the browser's own cache would leave the
+// learner's text on the disk after sign-out. The page keeps its copy in memory.
+func writeJSONIfChanged(w http.ResponseWriter, r *http.Request, payload any) {
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(payload); err != nil {
+		http.Error(w, "Encoding error", http.StatusInternalServerError)
+		return
+	}
+	sum := sha256.Sum256(body.Bytes())
+	hash := hex.EncodeToString(sum[:])
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("ETag", `W/"`+hash+`"`)
+	// Look for the hash alone: a compressing proxy may rewrite the rest of the tag.
+	if strings.Contains(r.Header.Get("If-None-Match"), hash) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body.Bytes())
 }
 
 func decodeJSONRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
