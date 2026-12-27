@@ -1914,6 +1914,37 @@ func (d *DB) GetUserDeckStats(userID int64) ([]DeckStats, error) {
 	return stats, rows.Err()
 }
 
+// CountUserDecksByLang counts the decks GetUserDeckStats would list (owned plus
+// subscribed, each once), without reading a single word of them. Keep the two in
+// step if the listing rule changes.
+func (d *DB) CountUserDecksByLang(userID int64) (map[string]int, error) {
+	rows, err := d.db.Query(
+		`SELECT lang, COUNT(*)
+		   FROM decks
+		  WHERE id IN (
+		            SELECT id FROM decks WHERE user_id = ?
+		            UNION
+		            SELECT deck_id FROM user_deck_subscriptions WHERE user_id = ?
+		        )
+		  GROUP BY lang`,
+		userID, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var lang string
+		var count int
+		if err := rows.Scan(&lang, &count); err != nil {
+			return nil, err
+		}
+		out[lang] = count
+	}
+	return out, rows.Err()
+}
+
 // DeckComprehension computes token-weighted coverage for a deck the user can
 // access (owner, public, or subscribed): the share of content-token positions
 // covered by the user's known lemmas, plus the top-N uncovered (lemma, pos)

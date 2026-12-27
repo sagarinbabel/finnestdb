@@ -761,7 +761,9 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deckSummaries := make([]DeckSummary, len(decks))
+	decksByLang := map[string]int{}
 	for i, deck := range decks {
+		decksByLang[deck.Lang]++
 		deckSummaries[i] = DeckSummary{
 			ID:               deck.ID,
 			Title:            deck.Title,
@@ -809,7 +811,7 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	learning, active := store.UserLanguages(user.Settings)
-	stats, err := a.buildLanguageStats(auth.UserID, decks)
+	stats, err := a.buildLanguageStats(auth.UserID, decksByLang)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
@@ -856,24 +858,19 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildLanguageStats produces the per-language stat map sent to the client.
-// `decks` is the user's full deck list (already loaded by the caller) so we
-// don't re-query it; the known-word counts come straight from the store.
+// `decksByLang` comes from the caller: /api/me tallies the deck list it already
+// loaded, while a language switch only needs the cheap
+// store.CountUserDecksByLang. The known-word counts come straight from the store.
 // Languages with no decks AND no known words are still emitted with zeros
 // so the UI can render a row for every supported language.
-func (a *API) buildLanguageStats(userID int64, decks []store.DeckStats) (map[string]LanguageStats, error) {
+func (a *API) buildLanguageStats(userID int64, decksByLang map[string]int) (map[string]LanguageStats, error) {
 	known, err := a.store.CountKnownLemmasByLang(userID)
 	if err != nil {
 		return nil, err
 	}
 	stats := map[string]LanguageStats{}
 	for _, lang := range store.SupportedLanguages {
-		stats[lang] = LanguageStats{KnownWords: known[lang]}
-	}
-	for _, deck := range decks {
-		if entry, ok := stats[deck.Lang]; ok {
-			entry.Decks++
-			stats[deck.Lang] = entry
-		}
+		stats[lang] = LanguageStats{Decks: decksByLang[lang], KnownWords: known[lang]}
 	}
 	return stats, nil
 }
@@ -931,12 +928,12 @@ func (a *API) HandleUserLanguages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	persistedLearning, persistedActive := store.UserLanguages(user.Settings)
-	decks, err := a.store.GetUserDeckStats(auth.UserID)
+	decksByLang, err := a.store.CountUserDecksByLang(auth.UserID)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	stats, err := a.buildLanguageStats(auth.UserID, decks)
+	stats, err := a.buildLanguageStats(auth.UserID, decksByLang)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
