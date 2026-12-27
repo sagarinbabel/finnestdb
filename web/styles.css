@@ -3950,6 +3950,9 @@ body[data-auth-state="loading"] [data-role-show] { display: none !important; }
        over from desktop. */
     .col-row     { width: 2rem; }
     .col-lemma   { width: 7.5rem; }
+    /* Lets a long word wrap in its column. Running past it made the table
+       scroll sideways, and Chromium then repaints every row for each slice. */
+    .lemma-side  { min-width: 0; }
     .col-count   { width: 4rem; }
     .col-count .sort-btn { white-space: normal; }
     .col-actions { width: 9.5rem; min-width: 9.5rem; padding-left: 0.25rem; padding-right: 0.25rem; }
