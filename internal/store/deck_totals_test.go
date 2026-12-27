@@ -13,6 +13,7 @@ import (
 // The deck lists used to be counted from every occurrence row on each request.
 // They now read totals stored with the deck. These are the queries as they were,
 // kept as the reference: for any data the new ones must give the same numbers.
+// (The public list no longer counts known words, so its reference does not.)
 
 const countedSuppressedOccurrence = `EXISTS (
 	SELECT 1 FROM correction_issues ci
@@ -58,12 +59,9 @@ const countedUserDeckStats = `
 const countedPublicDecks = `
 	SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
 	       COUNT(DISTINCT o.lemma || char(31) || o.pos),
-	       COUNT(DISTINCT CASE WHEN uk.lemma IS NOT NULL THEN o.lemma || char(31) || o.pos END),
 	       EXISTS (SELECT 1 FROM user_deck_subscriptions s WHERE s.user_id = ?1 AND s.deck_id = d.id)
 	  FROM decks d
 	  LEFT JOIN occurrence o ON o.deck_id = d.id
-	  LEFT JOIN user_known_lemmas uk
-	         ON uk.user_id = ?1 AND uk.lang = d.lang AND uk.lemma = o.lemma AND uk.pos = o.pos
 	 WHERE d.is_public = 1
 	 GROUP BY d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at
 	 ORDER BY d.created_at DESC, d.id DESC`
@@ -121,7 +119,7 @@ func requireCountedDeckNumbers(t *testing.T, db *DB, when string) []DeckStats {
 		for rows.Next() {
 			var d PublicDeckSummary
 			if err := rows.Scan(&d.ID, &d.UserID, &d.Title, &d.Lang, &d.IsPublic, &d.CreatedAt,
-				&d.Unique, &d.Known, &d.Subscribed); err != nil {
+				&d.Unique, &d.Subscribed); err != nil {
 				t.Fatal(err)
 			}
 			d.IsOwner = d.UserID == userID
@@ -504,8 +502,8 @@ func TestHiddenWordsComeOffTheTotals(t *testing.T) {
 func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 	db := newTestDB(t)
 	for name, query := range map[string]string{"own": userDeckStatsQuery(), "public": publicDecksQuery} {
-		// Covered, due and hidden words; known words.
-		lookups := map[string]int{"own": 3, "public": 1}[name]
+		// Covered, due and hidden words. The public list looks no words up.
+		lookups := map[string]int{"own": 3, "public": 0}[name]
 		rows, err := db.db.Query(`EXPLAIN QUERY PLAN `+query, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -531,6 +529,51 @@ func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The public list must cost the same however many words its decks have and the
+// learner knows. So it may not open the learner's words at all, and may open the
+// decks' words once: to count a deck that has no stored total.
+func TestPublicDeckListLeavesWordsAlone(t *testing.T) {
+	db := newTestDB(t)
+	tables := map[int]string{}
+	rows, err := db.db.Query(`SELECT rootpage, tbl_name FROM sqlite_master WHERE rootpage > 0`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var page int
+		var table string
+		if err := rows.Scan(&page, &table); err != nil {
+			t.Fatal(err)
+		}
+		tables[page] = table
+	}
+	rows.Close()
+
+	// The compiled query names every table and index it opens, whatever the
+	// aliases, which EXPLAIN QUERY PLAN does not.
+	rows, err = db.db.Query(`EXPLAIN `+publicDecksQuery, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := map[string]int{}
+	for rows.Next() {
+		var addr, p1, p2, p3, p5 int
+		var opcode string
+		var p4, comment sql.NullString
+		if err := rows.Scan(&addr, &opcode, &p1, &p2, &p3, &p4, &p5, &comment); err != nil {
+			t.Fatal(err)
+		}
+		if opcode == "OpenRead" {
+			opened[tables[p2]]++
+		}
+	}
+	rows.Close()
+	want := map[string]int{"decks": 1, "user_deck_subscriptions": 1, "occurrence": 1}
+	if !reflect.DeepEqual(opened, want) {
+		t.Errorf("the public list opens %v, want %v", opened, want)
 	}
 }
 

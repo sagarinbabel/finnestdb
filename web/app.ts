@@ -141,6 +141,9 @@ interface DeckSummary {
     comprehension_pct?: number | null;
 }
 
+// An entry of the Official tab. The server does not count known words there.
+type OfficialDeckSummary = Omit<DeckSummary, 'known' | 'comprehension_pct'>;
+
 interface DeckComprehension {
     coverage_pct: number;
     total_tokens: number;
@@ -412,7 +415,7 @@ const state = {
     user:        null as SessionUser | null,
     dashboard:   null as DashboardData | null,
     decks:       [] as DeckSummary[],
-    officialDecks:    [] as DeckSummary[],
+    officialDecks:    [] as OfficialDeckSummary[],
     officialDecksLoaded: false,
     decksTab:    'mine' as DecksTab,
     role:        'anon' as Role,
@@ -2307,7 +2310,7 @@ async function loadOfficialDecks(): Promise<void> {
     try {
         const resp = await fetch('/api/decks/public', { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to load official decks');
-        const data = await resp.json() as { decks: DeckSummary[] };
+        const data = await resp.json() as { decks: OfficialDeckSummary[] };
         state.officialDecks = data.decks || [];
         state.officialDecksLoaded = true;
     } catch (err: any) {
@@ -2321,7 +2324,7 @@ async function loadOfficialDecks(): Promise<void> {
     }
 }
 
-function getDeckByID(deckID: number): DeckSummary | undefined {
+function getDeckByID(deckID: number): OfficialDeckSummary | undefined {
     return state.decks.find(deck => deck.id === deckID)
         ?? state.officialDecks.find(deck => deck.id === deckID);
 }

@@ -2267,7 +2267,8 @@ func (d *DB) UserCanStudyDeck(userID, deckID int64) (bool, error) {
 
 // PublicDeckSummary is one row of the official-deck listing.
 type PublicDeckSummary struct {
-	DeckStats
+	Deck
+	Unique int
 	// Subscribed is true if the requesting user has added this deck to
 	// their studying list (does not apply when IsOwner is true).
 	Subscribed bool
@@ -2277,37 +2278,22 @@ type PublicDeckSummary struct {
 	IsOwner bool
 }
 
-const publicDecksQuery = `WITH listed AS MATERIALIZED (
-	     SELECT lang, lemma, pos FROM user_known_lemmas WHERE user_id = ?1
-	 ),
-	 shown AS MATERIALIZED (
-	     SELECT d.*, ` + longDeckExpr + ` AS long_deck
-	       FROM decks d
-	      WHERE d.is_public = 1
-	 ),
-	 ` + deckListedWords + `,
-	 tally AS MATERIALIZED (
-	     SELECT w.deck_id, COUNT(*) AS known
-	       FROM deck_listed_words w
-	      WHERE EXISTS (
-	                SELECT 1 FROM occurrence o
-	                 WHERE o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
-	            )
-	      GROUP BY w.deck_id
-	 )
-	 SELECT m.id, m.user_id, m.title, m.lang, m.is_public, m.created_at,
-	        COALESCE(m.word_count, (
+// publicDecksQuery does not say how many of a deck's words the learner knows.
+// The Official tab does not show it, and counting it cost more with every
+// official deck and every known word. Only a deck without stored totals still
+// has its own words counted here.
+const publicDecksQuery = `SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
+	        COALESCE(d.word_count, (
 	            SELECT COUNT(*) FROM (
-	                SELECT DISTINCT o.lemma, o.pos FROM occurrence o WHERE o.deck_id = m.id)
+	                SELECT DISTINCT o.lemma, o.pos FROM occurrence o WHERE o.deck_id = d.id)
 	        )) AS unique_count,
-	        COALESCE(t.known, 0) AS known_count,
 	        EXISTS (
 	            SELECT 1 FROM user_deck_subscriptions s
-	             WHERE s.user_id = ?1 AND s.deck_id = m.id
+	             WHERE s.user_id = ?1 AND s.deck_id = d.id
 	        ) AS subscribed
-	   FROM shown m
-	   LEFT JOIN tally t ON t.deck_id = m.id
-	  ORDER BY m.created_at DESC, m.id DESC`
+	   FROM decks d
+	  WHERE d.is_public = 1
+	  ORDER BY d.created_at DESC, d.id DESC`
 
 // ListPublicDecksForUser returns every is_public deck (including ones the
 // requesting user owns), alongside whether they've added it to their
@@ -2333,14 +2319,10 @@ func (d *DB) ListPublicDecksForUser(userID int64) ([]PublicDeckSummary, error) {
 			&item.IsPublic,
 			&item.CreatedAt,
 			&item.Unique,
-			&item.Known,
 			&item.Subscribed,
 		); err != nil {
 			return nil, err
 		}
-		// Due not meaningful in the catalog - reviews are user-scoped and the
-		// catalog row may not have any seeded cards yet.
-		item.Due = 0
 		item.IsOwner = item.UserID == userID
 		results = append(results, item)
 	}
