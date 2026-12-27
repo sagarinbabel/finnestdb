@@ -126,6 +126,94 @@ func TestParserLimiterReleaseFreesSlotForNextWaiter(t *testing.T) {
 	}
 }
 
+// TestParserLimiterReleasingTwiceFreesOneSlot: a parse gives its slot back when
+// the parsing is done and again when the handler returns. If the second call
+// freed another slot, it would be one that somebody else is still using, and
+// the pool would let in more parses than the server can take.
+func TestParserLimiterReleasingTwiceFreesOneSlot(t *testing.T) {
+	for _, anonymous := range []bool{false, true} {
+		total := 2
+		if anonymous {
+			total = 2 * anonShareDivisor
+		}
+		lim := newParserLimiter(total, 20*time.Millisecond)
+		first, ok1 := lim.acquire(context.Background(), anonymous)
+		_, ok2 := lim.acquire(context.Background(), anonymous)
+		if !ok1 || !ok2 {
+			t.Fatalf("anonymous=%v: both slots should be free", anonymous)
+		}
+		first()
+		first()
+		if _, ok := lim.acquire(context.Background(), anonymous); !ok {
+			t.Fatalf("anonymous=%v: the released slot should be free again", anonymous)
+		}
+		if _, ok := lim.acquire(context.Background(), anonymous); ok {
+			t.Fatalf("anonymous=%v: releasing twice also freed the slot of a parse that is still running", anonymous)
+		}
+	}
+}
+
+// slowReader is a client that takes nothing of the answer until read is closed.
+type slowReader struct {
+	*httptest.ResponseRecorder
+	waiting chan struct{}
+	read    chan struct{}
+}
+
+func (s *slowReader) Write(b []byte) (int, error) {
+	close(s.waiting)
+	<-s.read
+	return s.ResponseRecorder.Write(b)
+}
+
+// TestSlowReadersDoNotKeepParserSlots has one parser slot and learners whose
+// line is too slow to take the answer. Others must still be able to parse
+// meanwhile; but finished answers stay in memory, so only maxWaitingReplies of
+// them may wait before slow readers hold up new parses again.
+func TestSlowReadersDoNotKeepParserSlots(t *testing.T) {
+	api := newTestAPI(t)
+	api.parserLimiter = newParserLimiter(1, 20*time.Millisecond)
+	api.analyze = func(_ *store.DB, lang, _, _ string) (*parsecore.ParseResult, error) {
+		return &parsecore.ParseResult{Lang: lang, Parser: "basic"}, nil
+	}
+	mux := newTestMux(t, api)
+	parse := func(w http.ResponseWriter) {
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/parse", strings.NewReader(`{"lang":"FI","text":"hei"}`)))
+	}
+	parseStatus := func() int {
+		rec := httptest.NewRecorder()
+		parse(rec)
+		return rec.Code
+	}
+
+	read := make(chan struct{})
+	var readers sync.WaitGroup
+	for i := 1; i <= maxWaitingReplies+1; i++ {
+		if got := parseStatus(); got != http.StatusOK {
+			t.Fatalf("with %d answers waiting on slow lines a parse got status %d, want %d", i-1, got, http.StatusOK)
+		}
+		s := &slowReader{httptest.NewRecorder(), make(chan struct{}), read}
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			parse(s)
+		}()
+		<-s.waiting
+	}
+	if got := parseStatus(); got != http.StatusServiceUnavailable {
+		t.Fatalf("with %d answers waiting a parse got status %d, want %d: nothing stops them from filling the memory", maxWaitingReplies+1, got, http.StatusServiceUnavailable)
+	}
+
+	close(read)
+	readers.Wait()
+	if len(api.parserLimiter.total)+len(api.parserLimiter.anon)+len(api.parserLimiter.replies) != 0 {
+		t.Fatal("slots or places still taken after every answer was read")
+	}
+	if got := parseStatus(); got != http.StatusOK {
+		t.Fatalf("after the answers were read a parse got status %d, want %d", got, http.StatusOK)
+	}
+}
+
 // TestHandleParseReturns503WithRetryAfterWhenParserSaturated exercises the
 // full HTTP path: a caller that cannot get a parser slot within the queue
 // timeout gets 503 (not a hang, not a 500) with a Retry-After header, and the

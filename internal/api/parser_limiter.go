@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -32,6 +33,7 @@ import (
 type parserLimiter struct {
 	total   chan struct{}
 	anon    chan struct{}
+	replies chan struct{} // answers still being sent after their slot was freed
 	timeout time.Duration
 }
 
@@ -73,6 +75,7 @@ func newParserLimiter(total int, timeout time.Duration) *parserLimiter {
 	return &parserLimiter{
 		total:   make(chan struct{}, total),
 		anon:    make(chan struct{}, anonSlots),
+		replies: make(chan struct{}, maxWaitingReplies),
 		timeout: timeout,
 	}
 }
@@ -82,7 +85,7 @@ func newParserLimiter(total int, timeout time.Duration) *parserLimiter {
 // smaller anonymous sub-pool, so they shed before signed-in traffic exhausts
 // the shared pool. It returns a release func and whether the acquisition
 // succeeded; on failure the caller must respond 503 + Retry-After without
-// calling release.
+// calling release. Calling release again does nothing.
 func (p *parserLimiter) acquire(ctx context.Context, anonymous bool) (release func(), ok bool) {
 	if p == nil {
 		return func() {}, true
@@ -103,10 +106,10 @@ func (p *parserLimiter) acquire(ctx context.Context, anonymous bool) (release fu
 		}
 		select {
 		case p.total <- struct{}{}:
-			return func() {
+			return sync.OnceFunc(func() {
 				<-p.total
 				<-p.anon
-			}, true
+			}), true
 		case <-deadlineCtx.Done():
 			<-p.anon
 			return nil, false
@@ -115,9 +118,33 @@ func (p *parserLimiter) acquire(ctx context.Context, anonymous bool) (release fu
 
 	select {
 	case p.total <- struct{}{}:
-		return func() { <-p.total }, true
+		return sync.OnceFunc(func() { <-p.total }), true
 	case <-deadlineCtx.Done():
 		return nil, false
+	}
+}
+
+// maxWaitingReplies bounds how many finished answers may sit in memory without
+// a parser slot while a slow line takes them. The answer for the largest book
+// is 41 MB, so eight of them cost several hundred MB.
+const maxWaitingReplies = 8
+
+// sending is called when the parsing is done and only the answer is left to
+// send. It frees the parser slot, so a learner on a slow line does not keep
+// others from parsing for as long as the answer takes to arrive. Once
+// maxWaitingReplies answers are waiting like that, the next one keeps its slot
+// until it is sent, which stops new parses from piling up more of them. The
+// caller runs the returned func when the answer is sent.
+func (p *parserLimiter) sending(release func()) (sent func()) {
+	if p == nil {
+		return release
+	}
+	select {
+	case p.replies <- struct{}{}:
+		release()
+		return func() { <-p.replies }
+	default:
+		return release
 	}
 }
 

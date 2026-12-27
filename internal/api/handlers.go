@@ -2643,6 +2643,7 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	if stopIfAbandoned(w, r) {
 		return
 	}
+	defer a.parserLimiter.sending(release)()
 	writeJSON(w, http.StatusOK, ParseResponse{
 		Lang: parsed.Lang,
 		// ParseID is intentionally nil - /api/parse no longer persists.
