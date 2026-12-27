@@ -270,9 +270,12 @@ func TestQueueQueriesStopEarly(t *testing.T) {
 					if _, err := db.GetNextReviewCard(users[0], deck, lang); err != nil {
 						t.Fatal(err)
 					}
+					if _, err := db.GetReviewCardAfter(users[0], deck, lang, 1); err != nil {
+						t.Fatal(err)
+					}
 					seen := 0
 					for _, q := range rec.queries {
-						if !strings.Contains(q.sql, "card_state") {
+						if !strings.Contains(q.sql, "card_state cs") {
 							continue
 						}
 						seen++
@@ -280,8 +283,8 @@ func TestQueueQueriesStopEarly(t *testing.T) {
 							t.Errorf("analyzed %v limit %d deck %v lang %q: %s", analyzed, limit, deck != nil, lang, p)
 						}
 					}
-					if seen != 2 {
-						t.Fatalf("saw %d card_state queries, want the daily count and the pick", seen)
+					if seen != 4 {
+						t.Fatalf("saw %d card_state queries, want the daily count and the pick, twice", seen)
 					}
 					remaining := mustInt(t, db.remainingNewCardsToday, users[0])
 					if (remaining == 0) != (limit == 1) {

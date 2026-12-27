@@ -289,6 +289,8 @@ interface ReviewCardResponse {
             source_deck: string;
         }>;
     };
+    // The card that comes next once this one is answered, if one is due.
+    after?: ReviewCardResponse;
 }
 
 interface ParseFeedbackItem {
@@ -6995,6 +6997,7 @@ function renderCurrentReviewCard(): void {
     const hasCard = Boolean(card);
     cardEl.classList.toggle('hidden', !hasCard);
     emptyEl.classList.toggle('hidden', hasCard);
+    renderAnswerSaving();
     if (!card) return;
 
     // Starter decks (e.g. Top-1000) have no source sentence, so the API sends
@@ -7055,6 +7058,20 @@ function renderCurrentReviewCard(): void {
     }
 }
 
+// The next card shows at once, while the answer before it is still being saved.
+// It cannot be used until the server has confirmed both.
+let cardAhead: ReviewCardResponse | null = null;
+function isAnswerSaving(): boolean {
+    return cardAhead !== null && state.currentReviewCard === cardAhead;
+}
+
+function renderAnswerSaving(): void {
+    const cardEl = document.getElementById('review-card');
+    cardEl?.classList.toggle('review-card-saving', isAnswerSaving());
+    // Not "disabled": that would take the keyboard focus off the button.
+    cardEl?.querySelectorAll('.btn').forEach(btn => btn.setAttribute('aria-disabled', String(isAnswerSaving())));
+}
+
 // Only the newest request may show its card. A slow reply for the old language or
 // deck must not replace the card that was asked for after it.
 let newestCardRequest = 0;
@@ -7062,6 +7079,8 @@ let newestCardRequest = 0;
 async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
     if (state.role === 'anon') return;
 
+    // This request may be for another deck or language, where another card follows.
+    if (state.currentReviewCard) delete state.currentReviewCard.after;
     const params = new URLSearchParams({ lang: state.activeLanguage });
     if (state.reviewDeckFilter) params.set('deck_id', state.reviewDeckFilter);
     const request = ++newestCardRequest;
@@ -7079,6 +7098,13 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
         }
         const card = await resp.json() as ReviewCardResponse;
         if (request !== newestCardRequest) return;
+        if (cardAhead && isAnswerSaving() && JSON.stringify({ ...card, after: undefined }) === JSON.stringify(cardAhead)) {
+            // Already on the screen, and the learner may be reading it.
+            cardAhead.after = card.after;
+            cardAhead = null;
+            renderAnswerSaving();
+            return;
+        }
         state.currentReviewCard = card;
         renderCurrentReviewCard();
     } catch (err: any) {
@@ -7093,25 +7119,38 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
 let answeredCard: ReviewCardResponse | null = null;
 let nextCardAt = -Infinity;
 function isStrayReviewClick(): boolean {
-    return state.currentReviewCard === answeredCard || performance.now() - nextCardAt < STRAY_CLICK_MS;
+    return state.currentReviewCard === answeredCard || isAnswerSaving() || performance.now() - nextCardAt < STRAY_CLICK_MS;
 }
 
 async function showNextReviewCard(): Promise<void> {
     void refreshDashboardSoon();
+    const shown = state.currentReviewCard;
     await loadNextReviewCard(false);
+    if (state.currentReviewCard !== shown) startReviewCard();
+}
+
+function startReviewCard(): void {
     if (currentRoute() === '/review') window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     nextCardAt = performance.now();
 }
 
 async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): Promise<void> {
-    const cardID = Number(state.currentReviewCard?.card_id || 0);
-    if (!cardID || isStrayReviewClick()) return;
-    answeredCard = state.currentReviewCard;
+    const card = state.currentReviewCard;
+    const cardID = Number(card?.card_id || 0);
+    if (!card || !cardID || isStrayReviewClick()) return;
+    answeredCard = card;
+    const after = card.after;
+    if (after) {
+        state.currentReviewCard = cardAhead = after;
+        renderCurrentReviewCard();
+        startReviewCard();
+    }
     try {
         const resp = await fetch('/api/review/answer', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
+            keepalive: true, // the learner may close the page, seeing the next card
             body: JSON.stringify({ card_id: cardID, rating }),
         });
         if (!resp.ok) {
@@ -7120,6 +7159,11 @@ async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): P
         await showNextReviewCard();
     } catch (err: any) {
         answeredCard = null;
+        if (after && state.currentReviewCard === after) {
+            state.currentReviewCard = card;
+            renderCurrentReviewCard();
+            startReviewCard();
+        }
         showToast(err.message || 'Failed to record review answer.', 'error');
     }
 }
@@ -8178,7 +8222,7 @@ function initReviewPage(): void {
         void flagReviewCard();
     });
     document.getElementById('review-skip')?.addEventListener('click', () => {
-        void loadNextReviewCard(true);
+        if (!isAnswerSaving()) void loadNextReviewCard(true);
     });
 }
 
