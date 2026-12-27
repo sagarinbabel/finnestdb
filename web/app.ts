@@ -4605,11 +4605,110 @@ function gateSubmit(id: string, disabled: boolean): void {
     if (btn) btn.disabled = disabled;
 }
 
+// Pictures, fonts, sound and film inside an EPUB. The server never opens them:
+// it reads META-INF/container.xml, the index that file names, *.opf and the
+// (X)HTML chapters. internal/epub tests this list against the server's reader.
+const EPUB_LEFT_OUT = /\.(jpg|jpeg|png|gif|webp|avif|bmp|tif|tiff|svg|otf|ttf|woff|woff2|mp3|m4a|aac|ogg|opus|wav|mp4|m4v|webm)$/i;
+
+// Copy of an EPUB without the files above, so that a book with many pictures
+// uploads in the time its text needs. An EPUB is a zip: the other entries are
+// copied byte for byte and the zip's directory is written again without the
+// ones left out. The server must get the same text from the copy as from the
+// file, so anything unusual (damaged, Zip64, overlapping entries, an index that
+// would be left out, an old browser) returns the file itself.
+async function epubWithoutPictures(file: File): Promise<File> {
+    try {
+        // The end record: the last one in the file, its comment ending the file.
+        const tailAt = Math.max(0, file.size - 65_557);
+        const tail = new DataView(await file.slice(tailAt).arrayBuffer());
+        let e = tail.byteLength - 22;
+        while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+        if (e < 0 || e + 22 + tail.getUint16(e + 20, true) !== tail.byteLength) return file;
+        const count = tail.getUint16(e + 10, true);
+        const dirSize = tail.getUint32(e + 12, true);
+        const dirAt = tail.getUint32(e + 16, true);
+        // One disk, no Zip64 (0xffff marks it), nothing between directory and end.
+        if (tail.getUint32(e + 4, true) !== 0 || tail.getUint16(e + 8, true) !== count) return file;
+        if (count === 0xffff || dirSize === 0xffff || dirAt + dirSize !== tailAt + e) return file;
+
+        const dir = new DataView(await file.slice(dirAt, tailAt + e).arrayBuffer());
+        const entries = [];
+        for (let p = 0; p < dirSize;) {
+            const nameLen = dir.getUint16(p + 28, true);
+            const to = p + 46 + nameLen + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+            const packed = dir.getUint32(p + 20, true);
+            const at = dir.getUint32(p + 42, true);
+            if (dir.getUint32(p, true) !== 0x02014b50 || to > dirSize) return file;
+            if (Math.max(packed, dir.getUint32(p + 24, true), at) === 0xffffffff) return file; // Zip64
+            entries.push({
+                from: p, to, at, packed, next: 0, newAt: 0,
+                flags: dir.getUint16(p + 8, true),
+                method: dir.getUint16(p + 10, true),
+                name: new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nameLen)),
+            });
+            p = to;
+        }
+        if (entries.length !== count) return file;
+
+        // Each entry owns the bytes up to the next one; none may reach further.
+        const byPlace = [...entries].sort((x, y) => x.at - y.at);
+        byPlace.forEach((it, i) => { it.next = i + 1 < count ? byPlace[i + 1].at : dirAt; });
+        if (byPlace[0].at !== 0 || byPlace.some(it => it.at + 30 + it.packed > it.next)) return file;
+
+        let size = 0;
+        const parts: Blob[] = [];
+        for (const it of byPlace) {
+            if (EPUB_LEFT_OUT.test(it.name)) continue;
+            it.newAt = size;
+            size += it.next - it.at;
+            parts.push(file.slice(it.at, it.next));
+        }
+        // Little to save, or more text than the server's 16 MiB limit anyway.
+        if (dirAt - size < 100_000 || size > 16 << 20) return file;
+        const data = await new Blob(parts).arrayBuffer();
+        const view = new DataView(data);
+
+        // The server finds an entry's data through the header in front of it and
+        // reads the checksum that may follow (flag 8). Both must be in the copy.
+        const kept = entries.filter(it => !EPUB_LEFT_OUT.test(it.name));
+        const dataAt = (it: typeof kept[0]) => it.newAt + 30 + view.getUint16(it.newAt + 26, true) + view.getUint16(it.newAt + 28, true);
+        for (const it of kept) {
+            const end = dataAt(it) + it.packed + (it.flags & 8 ? 12 : 0);
+            if (view.getUint32(it.newAt, true) !== 0x04034b50 || end > it.newAt + it.next - it.at) return file;
+        }
+
+        // The index can have any name, so look it up: container.xml quotes it.
+        const containers = kept.filter(it => it.name === 'META-INF/container.xml');
+        if (containers.length !== 1 || containers[0].packed > 4096) return file;
+        const c = containers[0];
+        let xml = new Blob([new Uint8Array(data, dataAt(c), c.packed)]).stream();
+        if (c.method === 8) xml = xml.pipeThrough(new DecompressionStream('deflate-raw'));
+        else if (c.method !== 0) return file;
+        if ((await new Response(xml).text()).split(/["']/).some(s => EPUB_LEFT_OUT.test(s))) return file;
+
+        const newDir = kept.map(it => {
+            dir.setUint32(it.from + 42, it.newAt, true);
+            return new Uint8Array(dir.buffer, it.from, it.to - it.from);
+        });
+        const newDirSize = newDir.reduce((n, d) => n + d.length, 0);
+        if (newDirSize === 0xffff) return file;
+        const end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true);
+        end.setUint16(8, kept.length, true);
+        end.setUint16(10, kept.length, true);
+        end.setUint32(12, newDirSize, true);
+        end.setUint32(16, size, true);
+        return new File([data, ...newDir, end], file.name, { type: file.type });
+    } catch {
+        return file;
+    }
+}
+
 // Upload an EPUB to /api/import/extract and return its parsed structure, or
 // null on failure (caller surfaces toast).
 async function uploadEpubForExtraction(file: File): Promise<ImportExtractResponse | null> {
     const form = new FormData();
-    form.append('file', file);
+    form.append('file', await epubWithoutPictures(file));
     try {
         const resp = await fetch('/api/import/extract', {
             method: 'POST',
