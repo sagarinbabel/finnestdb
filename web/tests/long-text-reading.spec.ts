@@ -7,7 +7,7 @@ const PARAGRAPHS = 300;
 const WORDS = 30;
 const wordAt = (p: number, w: number) => `s${p}x${w}`;
 const allWords = Array.from({ length: PARAGRAPHS }, (_, p) => Array.from({ length: WORDS }, (_, w) => wordAt(p, w)));
-const LAST = wordAt(PARAGRAPHS - 1, WORDS - 1);
+const DEEP = 150; // a paragraph far from both ends, where words are ready from the start
 
 // separator: blank lines, single newlines (one huge paragraph), or no line at all.
 async function read(page: Page, separator = '\n\n'): Promise<string> {
@@ -34,9 +34,13 @@ async function read(page: Page, separator = '\n\n'): Promise<string> {
   return text;
 }
 
+const everyWord = allWords.flatMap(words => ['Koira', ...words]); // in the order of the text
 const token = (page: Page, word: string) => page.locator('#read-text .read-token', { hasText: new RegExp(`^${word}$`) });
 const tokenCount = (page: Page) => page.locator('#read-text .read-token').count();
-const toEnd = (page: Page) => page.evaluate(() => document.querySelector('#read-text')!.scrollIntoView({ block: 'end' }));
+const toDeep = (page: Page) => page.evaluate(word => {
+  [...document.querySelectorAll('#read-text .read-piece')].find(piece => piece.textContent!.includes(word))!.scrollIntoView({ block: 'center' });
+}, wordAt(DEEP, 5));
+const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).dataset.readSurface || 'not a word');
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); // the width at which the page scrolls
@@ -47,13 +51,13 @@ for (const [name, separator] of [['paragraphs', '\n\n'], ['single lines', '\n'],
     const text = await read(page, separator);
     const shown = await page.locator('#read-text').evaluate(el => (el as HTMLElement).innerText);
     expect(shown.replace(/\s+/g, ' ').trim()).toBe(text.replace(/\s+/g, ' '));
-    expect(await tokenCount(page)).toBeLessThan(PARAGRAPHS * WORDS / 5);
-    await expect(token(page, LAST)).toHaveCount(0);
+    expect(await tokenCount(page)).toBeLessThan(PARAGRAPHS * WORDS / 3);
+    await expect(token(page, wordAt(DEEP, 5))).toHaveCount(0);
 
-    await toEnd(page);
-    await token(page, LAST).click();
-    await expect(page.locator('#read-popover')).toContainText(`meaning of ${LAST}`);
-    expect(await tokenCount(page)).toBeLessThan(PARAGRAPHS * WORDS / 5);
+    await toDeep(page);
+    await token(page, wordAt(DEEP, 5)).click();
+    await expect(page.locator('#read-popover')).toContainText(`meaning of ${wordAt(DEEP, 5)}`);
+    expect(await tokenCount(page)).toBeLessThan(PARAGRAPHS * WORDS / 3);
     // Making words tappable changed no character of the text.
     expect(await page.locator('#read-text').evaluate(el => (el as HTMLElement).innerText)).toBe(shown);
   });
@@ -66,61 +70,118 @@ for (const width of [390, 1280]) {
     await page.locator('#read-text .read-token').first().focus();
     const visited: string[] = [];
     for (let i = 0; i < 1500; i++) {
-      visited.push(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.readSurface || 'not a word'));
+      visited.push(await focused(page));
       await page.keyboard.press('Tab');
     }
-    expect(visited).toEqual(allWords.flatMap(words => ['Koira', ...words]).slice(0, 1500));
+    expect(visited).toEqual(everyWord.slice(0, 1500));
+  });
+
+  test(`Shift+Tab from the browser's own bar goes back from the last word without a gap, ${width} px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await read(page);
+    // Back from the first stop of the page is where the browser's bar leads to.
+    await page.keyboard.press('Shift+Tab');
+    while (await focused(page) === 'not a word') await page.keyboard.press('Shift+Tab');
+    const visited: string[] = [];
+    for (let i = 0; i < 1500; i++) {
+      visited.push(await focused(page));
+      await page.keyboard.press('Shift+Tab');
+    }
+    expect(visited).toEqual(everyWord.slice(-1500).reverse());
   });
 }
+
+test('words are ready however fast the focus moves on', async ({ page }) => {
+  await read(page);
+  // All in one go, so that the page cannot draw or look at the screen in between.
+  const visited = await page.evaluate(() => {
+    const words: string[] = [];
+    let next = document.querySelector<HTMLElement>('#read-text .read-token');
+    while (next && words.length < 4000) {
+      next.focus();
+      words.push(next.dataset.readSurface!);
+      const all = [...next.closest('p')!.querySelectorAll<HTMLElement>('.read-token')];
+      next = all[all.indexOf(next) + 1] || next.closest('p')!.nextElementSibling?.querySelector('.read-token') || null;
+    }
+    return words;
+  });
+  expect(visited).toEqual(everyWord.slice(0, 4000));
+});
 
 test('a word marked known is known further down too', async ({ page }) => {
   await read(page);
   await token(page, 'Koira').first().click();
   await page.locator('.read-pop-known').click();
   await page.keyboard.press('Escape');
-  await toEnd(page);
-  await expect(token(page, LAST)).toHaveClass(/is-new/);
-  await expect(token(page, 'Koira').last()).toHaveClass(/is-known/);
+  await toDeep(page);
+  await expect(token(page, wordAt(DEEP, 5))).toHaveClass(/is-new/);
+  await expect(page.locator('.read-para').nth(DEEP).locator('.read-token').first()).toHaveClass(/is-known/);
   await expect(token(page, 'Koira').first()).toHaveClass(/is-known/);
+  await expect(token(page, 'Koira').last()).toHaveClass(/is-known/);
 });
 
-test('a word found in the page stays marked', async ({ page }) => {
+test('a word found in the page stays marked, and Tab goes on from it', async ({ page }) => {
   await read(page);
+  const found = wordAt(DEEP, 5);
   // The page has no focus while the browser's find bar is open.
   await page.evaluate(() => { document.hasFocus = () => false; });
-  await toEnd(page);
+  await toDeep(page);
   await page.waitForTimeout(200);
-  await expect(token(page, LAST)).toHaveCount(0);
+  await expect(token(page, found)).toHaveCount(0);
 
-  // Closing the bar gives the focus back, with the found word selected.
+  // Closing the bar gives the focus back, with the found word selected. The browser
+  // focuses nothing then, because the word was plain text.
   await page.evaluate(word => {
-    const node = [...document.querySelectorAll('#read-text .read-piece')].at(-1)!.lastChild!;
-    const at = node.textContent!.lastIndexOf(word);
+    const piece = [...document.querySelectorAll('#read-text .read-piece')].find(piece => piece.textContent!.includes(word))!;
+    const node = piece.lastChild!;
+    const at = node.textContent!.indexOf(word);
     getSelection()!.setBaseAndExtent(node, at, node, at + word.length);
+    (document.activeElement as HTMLElement).blur();
     document.hasFocus = () => true;
     window.dispatchEvent(new Event('focus'));
-  }, LAST);
-  await expect(token(page, wordAt(PARAGRAPHS - 3, 0))).toBeVisible();
-  expect(await page.evaluate(() => getSelection()!.toString())).toBe(LAST);
+  }, found);
+  await expect(token(page, found)).toHaveCount(1);
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe(found);
+  await page.keyboard.press('Tab');
+  expect(await focused(page)).toBe(wordAt(DEEP, 6));
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  expect(await focused(page)).toBe(wordAt(DEEP, 4));
+});
 
-  // A tap elsewhere lets go of the selection, and the words there are ready.
-  await token(page, wordAt(PARAGRAPHS - 3, 0)).click();
-  await page.keyboard.press('Escape');
-  await token(page, LAST).click();
-  await expect(page.locator('#read-popover')).toContainText(`meaning of ${LAST}`);
+test('an open word stays open next to its word while words get ready around it', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 844 }); // wide enough to not be a sheet at the bottom
+  await read(page);
+  // Ready words may wrap differently, here a lot.
+  await page.addStyleTag({ content: '.read-piece { font-size: 50%; }' });
+  await toDeep(page);
+  await token(page, wordAt(DEEP, 5)).click();
+  const distance = () => page.evaluate(word => {
+    const at = document.querySelector(`[data-read-surface="${word}"]`)!.getBoundingClientRect();
+    const pop = document.querySelector('#read-popover:not(.hidden)')!.getBoundingClientRect();
+    return pop.top - at.top;
+  }, wordAt(DEEP, 5));
+  const before = await distance();
+  const ready = await tokenCount(page);
+  for (let i = 0; i < 10; i++) {
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(30);
+  }
+  await expect.poll(() => tokenCount(page)).toBeGreaterThan(ready);
+  expect(Math.abs(await distance() - before)).toBeLessThan(3);
 });
 
 test('scrolling with the wheel readies the words even without focus', async ({ page }) => {
   await read(page);
   await page.evaluate(() => { document.hasFocus = () => false; });
-  await toEnd(page);
+  await toDeep(page);
   await page.mouse.move(200, 400);
   await page.mouse.wheel(0, -5);
-  await expect(token(page, LAST)).toHaveCount(1);
+  await expect(token(page, wordAt(DEEP, 5))).toHaveCount(1);
 });
 
 test('printing gets every word with its color, and no word cut in two', async ({ page }) => {
   await read(page, ' ');
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
-  expect(await page.locator('#read-text .read-token').allTextContents()).toEqual(allWords.flatMap(words => ['Koira', ...words]));
+  expect(await page.locator('#read-text .read-token').allTextContents()).toEqual(everyWord);
 });

@@ -5502,10 +5502,12 @@ const READ_AHEAD = 3000;
 let readObserver = null;
 let colorReadTextOnScreen = () => { };
 let colorAllReadText = () => { };
+let colorReadTextAround = (_word) => { };
 // What tells that the reader is back in the text, see colorReadTextOnScreen.
-for (const event of ['focus', 'wheel', 'touchmove', 'pointerup']) {
+for (const event of ['focus', 'wheel', 'touchmove']) {
     window.addEventListener(event, () => colorReadTextOnScreen(), { passive: true });
 }
+window.addEventListener('focusin', event => colorReadTextAround(event.target));
 window.addEventListener('beforeprint', () => colorAllReadText());
 // cutReadText cuts a paragraph into pieces, always before white space, so that no
 // word is split.
@@ -5532,7 +5534,7 @@ function renderReadView(data) {
     if (!host)
         return;
     readObserver?.disconnect();
-    colorReadTextOnScreen = colorAllReadText = () => { };
+    colorReadTextOnScreen = colorReadTextAround = colorAllReadText = () => { };
     const source = state.currentReadText;
     if (!source.trim()) {
         host.innerHTML = '<p class="read-empty">The source text isn\'t available for this view.</p>';
@@ -5550,33 +5552,70 @@ function renderReadView(data) {
     host.innerHTML = html || '<p class="read-empty">Nothing to show.</p>';
     colorReadText(host, texts, data);
 }
+// replaceReadPiece gives a piece its words and keeps a selection that starts or ends
+// in it. That may be a word just found: the browser would have focused it had it been
+// tappable, so that Tab goes on from there.
+function replaceReadPiece(piece, html) {
+    const selection = getSelection();
+    const ends = selection
+        ? [[selection.anchorNode, selection.anchorOffset], [selection.focusNode, selection.focusOffset]] : [];
+    const chars = ends.map(([node, offset]) => {
+        if (!piece.contains(node))
+            return -1;
+        const before = document.createRange();
+        before.setStart(piece, 0);
+        before.setEnd(node, offset);
+        return before.toString().length;
+    });
+    piece.innerHTML = html;
+    if (chars.every(n => n < 0))
+        return;
+    const [[anchor, anchorOffset], [focus, focusOffset]] = ends.map((end, i) => {
+        if (chars[i] < 0)
+            return end;
+        const texts = document.createTreeWalker(piece, NodeFilter.SHOW_TEXT);
+        let left = chars[i];
+        while (texts.nextNode()) {
+            const length = texts.currentNode.nodeValue.length;
+            if (left < length)
+                return [texts.currentNode, left];
+            left -= length;
+        }
+        return [piece, piece.childNodes.length];
+    });
+    selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
+    if (chars[0] >= 0 && !selection.isCollapsed && document.activeElement === document.body) {
+        anchor.parentElement.closest('.read-token')?.focus({ preventScroll: true });
+    }
+}
 function colorReadText(host, texts, data) {
     const pieces = Array.from(host.querySelectorAll('.read-piece'));
     const color = (i) => {
         const piece = pieces[i];
         if (!piece.classList.contains('read-piece'))
             return; // done before
-        const anonymous = state.role === 'anon';
-        piece.innerHTML = renderReadLines(texts[i], line => renderReadLine(line, anonymous));
         piece.classList.remove('read-piece');
+        const anonymous = state.role === 'anon';
+        replaceReadPiece(piece, renderReadLines(texts[i], line => renderReadLine(line, anonymous)));
         wireReadTokens(piece, data);
     };
     const colorAround = (i) => {
         for (const step of [1, -1]) {
             for (let at = i, chars = 0; at in pieces && chars < READ_AHEAD; at += step) {
-                // New nodes would drop the end of a selection, or a word just found.
-                const selection = getSelection();
-                const inUse = selection && !selection.isCollapsed
-                    && [selection.anchorNode, selection.focusNode].some(node => pieces[at].contains(node));
-                if (!inUse)
-                    color(at);
+                color(at);
                 chars += texts[at].length;
             }
         }
     };
     const index = new Map(pieces.map((piece, i) => [piece, i]));
     const onScreen = new Set();
-    colorReadTextOnScreen = () => onScreen.forEach(colorAround);
+    colorReadTextOnScreen = () => keepReadPopoverAtWord(() => onScreen.forEach(colorAround));
+    // Tab can be faster than the observer.
+    colorReadTextAround = word => {
+        const i = index.get(word.parentElement);
+        if (i !== undefined)
+            colorAround(i);
+    };
     colorAllReadText = () => pieces.forEach((_, i) => color(i));
     readObserver = new IntersectionObserver(entries => {
         for (const entry of entries) {
@@ -5592,8 +5631,10 @@ function colorReadText(host, texts, data) {
             colorReadTextOnScreen();
     });
     pieces.forEach(piece => readObserver.observe(piece));
-    if (pieces.length > 0)
+    if (pieces.length > 0) {
         colorAround(0); // no plain first frame
+        colorAround(pieces.length - 1); // Shift+Tab enters the text at its end
+    }
 }
 function readTokenClass(surface, rows, anonymous) {
     const status = anonymous ? 'neutral' : readTokenStatus(rows);
@@ -5764,6 +5805,19 @@ function positionReadPopover(pop, anchor) {
     }
     pop.style.top = `${Math.round(top)}px`;
     pop.style.left = `${Math.round(left)}px`;
+}
+// keepReadPopoverAtWord moves an open popover along if change moves its word up or
+// down. The bottom sheet has no style.top and stays where it is.
+function keepReadPopoverAtWord(change) {
+    const pop = document.getElementById('read-popover');
+    const top = () => readPopoverAnchor.getBoundingClientRect().top + window.scrollY;
+    if (!pop?.style.top || !readPopoverAnchor) {
+        change();
+        return;
+    }
+    const before = top();
+    change();
+    pop.style.top = `${parseFloat(pop.style.top) + top() - before}px`;
 }
 function closeReadPopover() {
     const pop = document.getElementById('read-popover');
