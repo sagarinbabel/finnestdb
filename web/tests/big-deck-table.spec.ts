@@ -192,6 +192,7 @@ test('a mark reaches the row of that word that is built later', async ({ page })
   await sortBy(page, 'tokens');
   await sortBy(page, 'tokens');
   await page.route('**/api/lemma-state', (route) => route.fulfill({ status: 500, body: 'no luck' }));
+  await page.waitForTimeout(450); // for 0.4 s the page takes a second click on a word for half of a double click
   await pills.first().click();
   await expect(page.locator('.toast.error')).toBeVisible();
   await expectFinished(page, lemmas(words));
