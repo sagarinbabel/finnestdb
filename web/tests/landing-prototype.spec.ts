@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 // regression that drops the prototype look/behaviour fails a test.
 
 async function mockAnonMe(page: Page, anonMax = 300000): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

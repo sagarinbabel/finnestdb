@@ -23,7 +23,7 @@ async function mockMeWithDelete(
   capture: DeleteCapture,
   deleteStatus = 200,
 ): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     const request = route.request();
     if (request.method() === 'DELETE') {
       capture.count += 1;

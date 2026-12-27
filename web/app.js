@@ -571,10 +571,10 @@ function applyRoleVisibility() {
 let meAsked = 0; // requests started
 let meShown = 0; // newest request on the page; anything older is dropped
 let languagesFrom = 0; // requests up to this one may carry a language since changed
-async function fetchMe(background = false) {
+async function fetchMe(background = false, sessionOnly = false) {
     const asked = ++meAsked;
     try {
-        const resp = await fetch('/api/me', { credentials: 'same-origin' });
+        const resp = await fetch(sessionOnly ? '/api/me?session=1' : '/api/me', { credentials: 'same-origin' });
         if (!resp.ok)
             throw new Error(`/api/me ${resp.status}`);
         const data = await resp.json();
@@ -586,9 +586,14 @@ async function fetchMe(background = false) {
             data.languages.active = state.activeLanguage;
         }
         const language = state.activeLanguage;
+        const firstCounts = !state.dashboard;
         applyMeResponse(data);
-        if (background)
-            showNewCounts(state.activeLanguage !== language);
+        if (!background)
+            return;
+        if (routed)
+            showNewCounts(state.activeLanguage !== language, firstCounts);
+        else
+            startRouting();
     }
     catch (err) {
         // Nobody is waiting for a background recount: keep the last numbers.
@@ -598,6 +603,13 @@ async function fetchMe(background = false) {
         // Treat any failure as anonymous; we don't want to lock people out.
         applyMeResponse({ authenticated: false, user: null });
     }
+}
+// What a page says where counts belong but aren't there: it must not read as
+// "you have none". Empty once they are in.
+function missingCountsText() {
+    if (!state.user || state.dashboard)
+        return '';
+    return recounting ? 'Loading…' : "Couldn't load this. Reload the page to try again.";
 }
 function applyMeResponse(data) {
     state.user = data.authenticated ? (data.user || null) : null;
@@ -644,9 +656,15 @@ function renderNavLanguageSelector() {
     if (state.role === 'anon') {
         current.innerHTML = '';
         menu.innerHTML = '';
+        delete menu.dataset.shows;
         closeNavLanguageMenu();
         return;
     }
+    // Late counts end up here too: leave a menu in use alone if nothing changed.
+    const shows = `${state.activeLanguage} ${state.learningLanguages}`;
+    if (menu.dataset.shows === shows)
+        return;
+    menu.dataset.shows = shows;
     // Flag-only on the toggle. No tooltip here: the dropdown opens directly
     // below the trigger and would obscure (or push offscreen) any tooltip.
     const flag = languageFlag(state.activeLanguage);
@@ -770,6 +788,11 @@ function onActiveLanguageChanged() {
     }
     refreshInspectFormForActiveLanguage();
 }
+function languageStatsLine(lang) {
+    const stats = state.languageStats[lang] || { decks: 0, known_words: 0 };
+    return missingCountsText()
+        || `${stats.decks} deck${stats.decks === 1 ? '' : 's'} · ${stats.known_words.toLocaleString()} known word${stats.known_words === 1 ? '' : 's'}`;
+}
 // Languages page: split rows into "Studying" (active set) and "Other"
 // (inactive). Within each group, sort alphabetically by display name. The
 // active section comes first so the language the user is focused on is
@@ -780,6 +803,7 @@ function renderLanguagesPage() {
     const list = document.getElementById('languages-list');
     if (!list)
         return;
+    list.dataset.shows = String(state.learningLanguages);
     const learning = new Set(state.learningLanguages);
     const onlyOne = learning.size <= 1;
     const byName = (a, b) => languageName(a).localeCompare(languageName(b));
@@ -788,8 +812,6 @@ function renderLanguagesPage() {
     const renderRow = (lang) => {
         const isLearning = learning.has(lang);
         const isActive = state.activeLanguage === lang;
-        const stats = state.languageStats[lang] || { decks: 0, known_words: 0 };
-        const statsLine = `${stats.decks} deck${stats.decks === 1 ? '' : 's'} · ${stats.known_words.toLocaleString()} known word${stats.known_words === 1 ? '' : 's'}`;
         const activeBadge = isActive
             ? '<span class="language-row-active-badge">Active</span>'
             : '';
@@ -813,7 +835,7 @@ function renderLanguagesPage() {
                 <span class="language-row-flag" aria-hidden="true">${languageFlag(lang)}</span>
                 <div class="language-row-text">
                     <span class="language-row-name">${escapeHtml(languageName(lang))} ${activeBadge}</span>
-                    <span class="language-row-sub">${statsLine}</span>
+                    <span class="language-row-sub" data-stats-lang="${lang}">${languageStatsLine(lang)}</span>
                 </div>
             </div>
             <div class="language-row-actions">
@@ -1142,7 +1164,19 @@ function isRouteAllowed(route) {
     }
     return { allowed: true };
 }
+// Draws the first page once either /api/me reply has said who the user is.
+let routed = false;
+function startRouting() {
+    if (routed)
+        return;
+    routed = true;
+    renderRoute();
+    window.addEventListener('hashchange', renderRoute);
+}
 function renderRoute() {
+    // The counts never came: ask again now that the learner is moving on.
+    if (!recounting && missingCountsText())
+        void refreshDashboardSoon();
     let route = currentRoute();
     const deckMatch = route.match(DECK_DETAIL_RE);
     if (!deckMatch && !ROUTE_TO_PAGE[route])
@@ -1373,11 +1407,16 @@ function renderDashboard() {
     // Cold start: learners with no decks at all get the embedded-text catalog
     // (USER_FLOWS §4). Returning learners with decks don't need it on the
     // dashboard - Inspect still offers it.
-    const noDecks = (state.dashboard?.decks || []).length === 0;
+    const missing = missingCountsText();
+    const noDecks = !missing && (state.dashboard?.decks || []).length === 0;
     renderCatalogSection('dashboard-cold-start', 'dashboard-catalog', noDecks);
     const decksList = document.getElementById('dashboard-decks-list');
     if (!decksList)
         return;
+    if (missing) {
+        decksList.innerHTML = `<p class="empty-state">${missing}</p>`;
+        return;
+    }
     const allDecks = state.dashboard?.decks || [];
     const decks = allDecks.filter(d => d.lang === state.activeLanguage);
     if (decks.length === 0) {
@@ -1589,7 +1628,8 @@ async function refreshDashboardData(options = {}) {
     }
 }
 // The recount takes seconds on large accounts, so word and review clicks don't
-// wait for it. One runs at a time; clicks made meanwhile share the next one.
+// wait for it, and neither does opening the app. One runs at a time; clicks made
+// meanwhile share the next one.
 let recounting = false;
 let recountAgain = false;
 async function refreshDashboardSoon() {
@@ -1598,18 +1638,22 @@ async function refreshDashboardSoon() {
         return;
     recounting = true;
     try {
-        while (recountAgain && state.role !== 'anon') {
+        do {
             recountAgain = false;
             await fetchMe(true);
-        }
+        } while (recountAgain && state.role !== 'anon');
     }
     finally {
         recounting = false;
     }
+    if (missingCountsText()) {
+        renderDashboard();
+        showNewCounts(false, false);
+    }
 }
-// Redraws the open page if it shows recounted numbers. Not /review: its card and
-// deck filter don't depend on them, and the learner may be using both.
-function showNewCounts(languageChanged) {
+// Redraws what the open page shows of the counts, and nothing the learner may be
+// using. The review deck filter gets its decks from the first counts only.
+function showNewCounts(languageChanged, firstCounts) {
     if (state.role === 'anon') { // the session ended: no more marking
         refreshResultsViews();
         if (state.currentResults)
@@ -1622,14 +1666,23 @@ function showNewCounts(languageChanged) {
     else if (languageChanged) {
         onActiveLanguageChanged(); // switched in another tab
     }
-    else if (route === '/decks' || route === '/decks/official') {
+    else if (route === '/decks') {
         renderDecksPage();
     }
     else if (route === '/vocab') {
         renderVocabPage();
     }
     else if (route === '/languages') {
-        renderLanguagesPage();
+        const list = document.getElementById('languages-list');
+        if (list?.dataset.shows !== String(state.learningLanguages))
+            renderLanguagesPage(); // changed in another tab
+        else
+            list.querySelectorAll('[data-stats-lang]').forEach(el => {
+                el.textContent = languageStatsLine(el.dataset.statsLang || '');
+            });
+    }
+    else if (route === '/review' && firstCounts) {
+        renderReviewDeckFilter();
     }
 }
 // Results appear within milliseconds of a click, so without a pause the second
@@ -1840,6 +1893,13 @@ function renderMyDecksTab() {
         return;
     officialEmpty.classList.add('hidden');
     officialList.classList.add('hidden');
+    const missing = missingCountsText();
+    if (missing) {
+        empty.classList.add('hidden');
+        list.classList.remove('hidden');
+        list.innerHTML = `<p class="empty-state">${missing}</p>`;
+        return;
+    }
     const decks = (state.decks || []).filter(d => d.lang === state.activeLanguage);
     empty.classList.toggle('hidden', decks.length > 0);
     list.classList.toggle('hidden', decks.length === 0);
@@ -1996,7 +2056,7 @@ function renderVocabLangStat() {
         const fromStats = state.languageStats?.[state.activeLanguage]?.known_words;
         const fallback = state.knownWords.length;
         const value = fromStats !== undefined ? fromStats : fallback;
-        langCount.textContent = value.toLocaleString();
+        langCount.textContent = missingCountsText() ? '-' : value.toLocaleString();
     }
 }
 function renderKnownWordsPanel() {
@@ -6308,6 +6368,10 @@ async function saveCurrentResultsAsDeck() {
     }
 }
 function renderReviewPage() {
+    renderReviewDeckFilter();
+    renderCurrentReviewCard();
+}
+function renderReviewDeckFilter() {
     const filter = document.getElementById('review-deck-filter');
     if (filter) {
         const current = state.reviewDeckFilter;
@@ -6324,7 +6388,6 @@ function renderReviewPage() {
             filter.value = current;
         }
     }
-    renderCurrentReviewCard();
 }
 function renderCurrentReviewCard() {
     const cardEl = document.getElementById('review-card');
@@ -7784,8 +7847,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     updateSortButtons();
     updatePOSFilterButtons();
-    // Resolve auth state, then route.
-    await fetchMe();
-    renderRoute();
-    window.addEventListener('hashchange', renderRoute);
+    // Route once we know who the user is. The counts are asked for at the same
+    // moment, so they come no later than if the page had waited for them.
+    const session = fetchMe(false, true);
+    void refreshDashboardSoon();
+    await session;
+    startRouting();
 });

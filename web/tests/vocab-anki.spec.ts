@@ -23,7 +23,7 @@ interface MockMeOptions {
 }
 
 async function mockMe(page: Page, role: Role, opts: MockMeOptions = {}): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     if (role === 'anon') {
       await route.fulfill({
         status: 200,

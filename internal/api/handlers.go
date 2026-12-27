@@ -767,6 +767,19 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Enough to open the page: the counts below take seconds on a large account,
+	// and the page asks for them separately.
+	if r.URL.Query().Get("session") == "1" {
+		learning, active := store.UserLanguages(user.Settings)
+		writeJSON(w, http.StatusOK, MeResponse{
+			Authenticated: true,
+			User:          sessionUserFromAuth(auth),
+			AnonMaxChars:  a.anonMaxChars,
+			Languages:     &UserLanguages{Learning: learning, Active: active},
+		})
+		return
+	}
+
 	decks, err := a.store.GetUserDeckStats(auth.UserID)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)

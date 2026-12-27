@@ -18,7 +18,7 @@ import { expect, test, type Page } from '@playwright/test';
 const finnishText = 'Menin pankkiin eilen ja ostin hyvää leipää. Kissa nukkui pöydällä.';
 
 async function mockAnonMe(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -48,10 +48,9 @@ async function mockAnonParse(page: Page): Promise<void> {
 
 test('anonymous parse survives sign-in: returns to results on the Read tab with real known state', async ({ page }) => {
   // /api/me is anon until login, then authenticated so the app re-roles.
-  let meCall = 0;
-  await page.route('**/api/me', async (route) => {
-    meCall += 1;
-    const authed = meCall > 1;
+  let loggedIn = false;
+  await page.route('**/api/me*', async (route) => {
+    const authed = loggedIn;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -67,6 +66,7 @@ test('anonymous parse survives sign-in: returns to results on the Read tab with 
   });
   await mockAnonParse(page);
   await page.route('**/api/auth/login', async (route) => {
+    loggedIn = true;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

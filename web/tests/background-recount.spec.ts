@@ -41,7 +41,7 @@ function meStub() {
 
 async function stubMe(page: Page): Promise<Me> {
   const me = meStub();
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     me.asked++;
     if (!me.hold) return route.fulfill(json(me.body()));
     me.held.push({ route, body: me.body() });

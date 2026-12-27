@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 const readText = 'Kissa juoksee pihalla. Koira nukkuu.';
 
 async function mockUser(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -24,7 +24,7 @@ async function mockUser(page: Page): Promise<void> {
 }
 
 async function mockAnon(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -302,7 +302,7 @@ test('at 375px the popover renders as a bottom sheet with ≥44px tap targets', 
 const CATALOG_TEXT = 'Kissa istui ikkunalla ja katseli lintuja pihalla. Aurinko paistoi kirkkaasti.';
 
 test('choosing a catalog text auto-parses and lands on the Read tab', async ({ page }) => {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 // plain word card") and is not touched here.
 
 async function mockMe(page: Page): Promise<void> {
-  await page.route('**/api/me', async (route) => {
+  await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
