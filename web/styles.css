@@ -978,6 +978,16 @@ body {
     min-height: 0;
     overflow: hidden;
 }
+/* Except while a text is read: then the window scrolls, as on phones. Under a header
+   that stays put, a low window would have room for a few lines of it, or none. */
+#results-page.reading,
+#reading-page.page {
+    position: static;
+    padding-top: var(--nav-height);
+    overflow: visible;
+}
+#results-page.reading .results-main,
+#reading-page .results-main { height: auto; overflow: visible; }
 
 .results-main {
     max-width: 1180px;

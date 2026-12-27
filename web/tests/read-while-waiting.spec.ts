@@ -7,7 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const LIMIT_MS = 3250;
 const PARAGRAPHS = 60;
-const paragraph = (p: number) => `Koira${p} ${Array.from({ length: 30 }, (_, w) => `s${p}x${w}`).join(' ')}.`;
+// Lines of four words fit every screen, so no font or color can change a paragraph's height.
+const paragraph = (p: number) => `Koira${p} ${Array.from({ length: 30 }, (_, w) => `s${p}x${w}${w % 4 === 2 ? '\n' : ' '}`).join('').trim()}.`;
 const chapterText = Array.from({ length: PARAGRAPHS }, (_, p) => paragraph(p)).join('\n\n');
 const bookText = `Kansi\n\n${chapterText}`; // a title page of one word, then the only long chapter
 
@@ -71,27 +72,69 @@ const topOf = (page: Page, host: string, p: number) => page.evaluate(([sel, star
 [host, `Koira${p} `]);
 
 test.beforeEach(async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); // the width at which the page scrolls
+  await page.setViewportSize({ width: 390, height: 844 });
 });
 
-test('a reader who has scrolled keeps their place when the words arrive', async ({ page }) => {
+// Turns the wheel until a paragraph is a little below the top, as a reader would. A
+// script could also scroll what no reader can.
+async function wheelTo(page: Page, host: string, p: number): Promise<void> {
+  await page.mouse.move(page.viewportSize()!.width / 2, 400);
+  await page.mouse.wheel(0, await topOf(page, host, p) - 120);
+  await expect.poll(async () => Math.abs(await topOf(page, host, p) - 120)).toBeLessThan(3);
+}
+
+// The results have a layout of their own above 768 px.
+for (const [screen, width, height] of [['a phone', 390, 844], ['a low laptop screen', 1280, 600]] as const) {
+  test(`a reader who has scrolled keeps their place when the words arrive, on ${screen}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const server = await start(page);
+    await inspect(page);
+    await waitLong(page);
+    await expect(readingPage(page).getByRole('status')).toContainText('You can start reading');
+    await expect(page.locator('#reading-title')).toContainText('(Finnish)');
+    await wheelTo(page, '#reading-text', 40);
+    const before = await topOf(page, '#reading-text', 40);
+
+    await server.answer();
+    await expect(page.locator('#results-page')).toBeVisible();
+    expect(Math.abs(await topOf(page, '#read-text', 40) - before)).toBeLessThan(3);
+    await page.locator('#read-text .read-token', { hasText: /^Koira40$/ }).click();
+    await expect(page.locator('#read-popover')).toContainText('dog 40');
+    expect(Math.abs(await topOf(page, '#read-text', 40) - before)).toBeLessThan(3);
+    await expect(readingPage(page).locator('#reading-text')).toBeEmpty();
+    expect(server.asked()).toBe(1);
+  });
+}
+
+test('on a wide screen the results are read on from there, and the next text starts at its top', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
   const server = await start(page);
   await inspect(page);
   await waitLong(page);
-  await expect(readingPage(page).getByRole('status')).toContainText('You can start reading');
-  await expect(page.locator('#reading-title')).toContainText('(Finnish)');
-  await page.evaluate(() => document.querySelectorAll('#reading-text .read-para')[41].scrollIntoView());
-  await page.mouse.wheel(0, -120);
-  await expect.poll(() => topOf(page, '#reading-text', 40)).toBeGreaterThan(90);
-  const before = await topOf(page, '#reading-text', 40);
-
   await server.answer();
   await expect(page.locator('#results-page')).toBeVisible();
-  expect(Math.abs(await topOf(page, '#read-text', 40) - before)).toBeLessThan(3);
-  await page.locator('#read-text .read-token', { hasText: /^Koira40$/ }).click();
-  await expect(page.locator('#read-popover')).toContainText('dog 40');
-  await expect(readingPage(page).locator('#reading-text')).toBeEmpty();
-  expect(server.asked()).toBe(1);
+  await wheelTo(page, '#read-text', 50);
+
+  // The list of words still scrolls under a header that stays put.
+  await page.keyboard.press('Home');
+  await page.locator('#results-tab-words').click();
+  await page.mouse.move(640, 540);
+  await page.mouse.wheel(0, 2000);
+  await page.waitForTimeout(300);
+  await expect(page.locator('#results-tab-words')).toBeInViewport();
+  await page.locator('#results-tab-read').click();
+
+  await wheelTo(page, '#read-text', 50);
+  await page.evaluate(() => { window.location.hash = '#/inspect'; });
+  await inspect(page);
+  await waitLong(page);
+  await expect(page.locator('#reading-back')).toBeInViewport();
+  await page.keyboard.press('End');
+  await expect(page.locator('#reading-text .read-para').last()).toBeInViewport();
+  await page.evaluate(() => { window.location.hash = '#/dashboard'; });
+  await expect(page.locator('#dashboard-page')).toBeVisible();
+  await server.answer();
+  await expect(page.locator('#results-back')).toBeInViewport();
 });
 
 for (const width of [320, 1280]) {

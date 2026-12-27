@@ -6637,6 +6637,7 @@ function renderResultsTabs(): void {
     if (!tabs || !readView || !wordsView || !tabRead || !tabWords) return;
 
     const canRead = state.currentContext !== 'deck' && state.currentSourceText.trim().length > 0;
+    document.getElementById('results-page')!.classList.toggle('reading', canRead && state.resultsTab === 'read');
     if (!canRead) {
         // No text to read: Words only, tab bar hidden. Coverage reveal is already
         // hidden for decks by renderCoverageReveal.
