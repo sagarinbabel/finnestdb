@@ -4020,6 +4020,21 @@ func TestPublicDeckLifecycleAdminCreateAndSubscribe(t *testing.T) {
 		t.Fatalf("catalog2 not subscribed: %+v", catalog2.Decks)
 	}
 
+	// The whole reply: it must not offer a "known" count, which nobody counts.
+	for _, tc := range []struct {
+		who, flags string
+		rec        *httptest.ResponseRecorder
+	}{
+		{"new learner", ``, catalogRec},
+		{"owner", `,"is_owner":true`, adminCatalogRec},
+		{"subscriber", `,"subscribed":true`, catalog2Rec},
+	} {
+		want := fmt.Sprintf(`{"decks":[{"id":%d,"title":"Beginner Finnish","lang":"FI","unique":1,"due":0,"is_public":true%s}]}`, created.DeckID, tc.flags)
+		if got := strings.TrimSpace(tc.rec.Body.String()); got != want {
+			t.Errorf("%s got %s\nwant %s", tc.who, got, want)
+		}
+	}
+
 	// Subscribed deck appears in the learner's "/api/decks" listing too.
 	myReq := httptest.NewRequest(http.MethodGet, "/api/decks", nil)
 	for _, cookie := range userCookies {

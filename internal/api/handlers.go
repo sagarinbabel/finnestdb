@@ -197,8 +197,21 @@ type DeckListResponse struct {
 	Decks []DeckSummary `json:"decks"`
 }
 
+// PublicDeckSummary is one official deck. It has no "known" count, because
+// nothing shows one; see publicDecksQuery in internal/store.
+type PublicDeckSummary struct {
+	ID         int64  `json:"id"`
+	Title      string `json:"title"`
+	Lang       string `json:"lang"`
+	Unique     int    `json:"unique"`
+	Due        int    `json:"due"`
+	IsPublic   bool   `json:"is_public"`
+	IsOwner    bool   `json:"is_owner,omitempty"`
+	Subscribed bool   `json:"subscribed,omitempty"`
+}
+
 type PublicDeckListResponse struct {
-	Decks []DeckSummary `json:"decks"`
+	Decks []PublicDeckSummary `json:"decks"`
 }
 
 type UpdateDeckRequest struct {
@@ -1021,14 +1034,15 @@ func (a *API) HandlePublicDecks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	resp := PublicDeckListResponse{Decks: make([]DeckSummary, 0, len(decks))}
+	resp := PublicDeckListResponse{Decks: make([]PublicDeckSummary, 0, len(decks))}
 	for _, deck := range decks {
-		resp.Decks = append(resp.Decks, DeckSummary{
-			ID:         deck.ID,
-			Title:      deck.Title,
-			Lang:       deck.Lang,
-			Known:      deck.Known,
-			Unique:     deck.Unique,
+		resp.Decks = append(resp.Decks, PublicDeckSummary{
+			ID:     deck.ID,
+			Title:  deck.Title,
+			Lang:   deck.Lang,
+			Unique: deck.Unique,
+			// Due not meaningful in the catalog - reviews are user-scoped and
+			// the catalog row may not have any seeded cards yet.
 			Due:        0,
 			IsPublic:   true,
 			IsOwner:    deck.IsOwner,
