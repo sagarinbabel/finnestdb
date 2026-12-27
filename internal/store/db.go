@@ -838,6 +838,19 @@ func (d *DB) initSchema() error {
 	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_review_log_user_time ON review_log(user_id, reviewed_at)`); err != nil {
 		return err
 	}
+	// Foreign keys are enforced, and SQLite does not index the child side. For
+	// every parent row deleted it looks for children, so without these a deck
+	// or account delete scans all of occurrence once per sentence and all of
+	// review_log once per card, holding the write lock for minutes.
+	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_occurrence_sentence ON occurrence(sentence_id)`); err != nil {
+		return err
+	}
+	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_sentences_deck ON sentences(deck_id)`); err != nil {
+		return err
+	}
+	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_review_log_card ON review_log(card_id)`); err != nil {
+		return err
+	}
 	// Backfill the invariant the cards_seed_card_state trigger now maintains,
 	// for cards inserted before the trigger existed. A no-op on a healthy
 	// database (the current one has zero stateless cards); cheap either way
@@ -2507,7 +2520,8 @@ func (d *DB) DeleteDeck(userID, deckID int64) error {
 	if _, err := tx.Exec(`DELETE FROM sentences WHERE deck_id = ? AND deck_id IN (SELECT id FROM decks WHERE id = ? AND user_id = ?)`, deckID, deckID, userID); err != nil {
 		return err
 	}
-	// PRAGMA foreign_keys is not enabled, so FK declarations don't cascade.
+	// Foreign keys are enforced but declared without ON DELETE CASCADE, so the
+	// children have to go before the deck or its delete fails.
 	// Same guard pattern as above: only clear subscriptions when the deck is
 	// actually owned by the caller (= will actually be deleted below).
 	if _, err := tx.Exec(`DELETE FROM user_deck_subscriptions WHERE deck_id = ? AND deck_id IN (SELECT id FROM decks WHERE id = ? AND user_id = ?)`, deckID, deckID, userID); err != nil {
