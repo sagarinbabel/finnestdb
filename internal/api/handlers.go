@@ -782,7 +782,7 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
-	dueCount, err := a.store.CountDueCards(auth.UserID)
+	dueCount, cardsInReview, err := a.store.CountReviewCards(auth.UserID)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
@@ -817,11 +817,6 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cardsInReview, err := a.store.CardsInReview(auth.UserID)
-	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
-		return
-	}
 	activity, err := a.store.ReviewActivity(auth.UserID, 14)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)

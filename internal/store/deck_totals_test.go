@@ -1,0 +1,638 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"math/rand"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// The deck lists used to be counted from every occurrence row on each request.
+// They now read totals stored with the deck. These are the queries as they were,
+// kept as the reference: for any data the new ones must give the same numbers.
+
+const countedSuppressedOccurrence = `EXISTS (
+	SELECT 1 FROM correction_issues ci
+	 WHERE ci.status = 'quarantined'
+	   AND ci.lang = d.lang
+	   AND (
+	         (ci.lemma <> '' AND ci.pos <> ''
+	          AND ci.lemma = o.lemma AND ci.pos = o.pos)
+	      OR (ci.lemma = '' AND ci.pos = ''
+	          AND ci.norm_surface = lower(o.surface))
+	       )
+)`
+
+const countedUserDeckStats = `
+	SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
+	       EXISTS (SELECT 1 FROM user_deck_subscriptions s WHERE s.user_id = ?1 AND s.deck_id = d.id),
+	       COUNT(DISTINCT o.lemma || char(31) || o.pos),
+	       COUNT(DISTINCT CASE WHEN uk.lemma IS NOT NULL THEN o.lemma || char(31) || o.pos END),
+	       COUNT(DISTINCT CASE
+	           WHEN uk.lemma IS NULL AND ui.lemma IS NULL AND c.id IS NOT NULL
+	            AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)
+	            AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)
+	           THEN o.lemma || char(31) || o.pos END),
+	       COUNT(DISTINCT o.sentence_id || char(31) || o.token_ix),
+	       COUNT(DISTINCT CASE WHEN uk.lemma IS NOT NULL OR ui.lemma IS NOT NULL
+	           THEN o.sentence_id || char(31) || o.token_ix END)
+	  FROM decks d
+	  LEFT JOIN occurrence o ON o.deck_id = d.id AND NOT ` + countedSuppressedOccurrence + `
+	  LEFT JOIN user_known_lemmas uk
+	         ON uk.user_id = ?1 AND uk.lang = d.lang AND uk.lemma = o.lemma AND uk.pos = o.pos
+	  LEFT JOIN user_ignored_lemmas ui
+	         ON ui.user_id = ?1 AND ui.lang = d.lang AND ui.lemma = o.lemma AND ui.pos = o.pos
+	  LEFT JOIN cards c
+	         ON c.user_id = ?1 AND c.lang = d.lang AND c.lemma = o.lemma AND c.pos = o.pos
+	        AND c.surface_norm = CASE WHEN o.surface <> '' THEN lower(o.surface) ELSE lower(o.lemma) END
+	        AND c.mwe_id IS NULL
+	  LEFT JOIN card_state cs ON cs.card_id = c.id
+	 WHERE d.user_id = ?1
+	    OR EXISTS (SELECT 1 FROM user_deck_subscriptions s WHERE s.user_id = ?1 AND s.deck_id = d.id)
+	 GROUP BY d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at
+	 ORDER BY d.created_at DESC, d.id DESC`
+
+const countedPublicDecks = `
+	SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
+	       COUNT(DISTINCT o.lemma || char(31) || o.pos),
+	       COUNT(DISTINCT CASE WHEN uk.lemma IS NOT NULL THEN o.lemma || char(31) || o.pos END),
+	       EXISTS (SELECT 1 FROM user_deck_subscriptions s WHERE s.user_id = ?1 AND s.deck_id = d.id)
+	  FROM decks d
+	  LEFT JOIN occurrence o ON o.deck_id = d.id
+	  LEFT JOIN user_known_lemmas uk
+	         ON uk.user_id = ?1 AND uk.lang = d.lang AND uk.lemma = o.lemma AND uk.pos = o.pos
+	 WHERE d.is_public = 1
+	 GROUP BY d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at
+	 ORDER BY d.created_at DESC, d.id DESC`
+
+func deckTotalsExec(t *testing.T, db *DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.db.Exec(query, args...); err != nil {
+		t.Fatalf("%v\n%s", err, query)
+	}
+}
+
+func deckTotalsInt(t *testing.T, db *DB, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := db.db.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatalf("%v\n%s", err, query)
+	}
+	return n
+}
+
+// requireCountedDeckNumbers compares both deck lists with a full count, for
+// every account and for one that does not exist.
+func requireCountedDeckNumbers(t *testing.T, db *DB, when string) []DeckStats {
+	t.Helper()
+	var all []DeckStats
+	for userID := int64(1); userID <= int64(deckTotalsInt(t, db, `SELECT COALESCE(MAX(id), 0) + 1 FROM users`)); userID++ {
+		var want []DeckStats
+		rows, err := db.db.Query(countedUserDeckStats, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var d DeckStats
+			if err := rows.Scan(&d.ID, &d.UserID, &d.Title, &d.Lang, &d.IsPublic, &d.CreatedAt, &d.Subscribed,
+				&d.Unique, &d.Known, &d.Due, &d.TotalTokens, &d.CoveredTokens); err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, d)
+		}
+		rows.Close()
+		got, err := db.GetUserDeckStats(userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got)+len(want) > 0 && !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: account %d deck list\n got %+v\nwant %+v", when, userID, got, want)
+		}
+		all = append(all, got...)
+
+		var wantPublic []PublicDeckSummary
+		rows, err = db.db.Query(countedPublicDecks, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var d PublicDeckSummary
+			if err := rows.Scan(&d.ID, &d.UserID, &d.Title, &d.Lang, &d.IsPublic, &d.CreatedAt,
+				&d.Unique, &d.Known, &d.Subscribed); err != nil {
+				t.Fatal(err)
+			}
+			d.IsOwner = d.UserID == userID
+			wantPublic = append(wantPublic, d)
+		}
+		rows.Close()
+		gotPublic, err := db.ListPublicDecksForUser(userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(gotPublic)+len(wantPublic) > 0 && !reflect.DeepEqual(gotPublic, wantPublic) {
+			t.Fatalf("%s: account %d public list\n got %+v\nwant %+v", when, userID, gotPublic, wantPublic)
+		}
+	}
+	// Deck comprehension uses the same quarantine test, so check that by itself too.
+	if n := deckTotalsInt(t, db, `SELECT COUNT(*) FROM occurrence o JOIN decks d ON d.id = o.deck_id
+		WHERE `+suppressedOccurrencePredicate("o", "d.lang")+` <> `+countedSuppressedOccurrence); n != 0 {
+		t.Fatalf("%s: %d occurrences are quarantined by one test and not the other", when, n)
+	}
+	return all
+}
+
+// requireTrueTotals fails if any deck carries totals that its rows do not have.
+func requireTrueTotals(t *testing.T, db *DB, when string) {
+	t.Helper()
+	if n := deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks d WHERE occurrence_count IS NOT NULL AND (
+		word_count IS NOT (SELECT COUNT(DISTINCT lemma || char(31) || pos) FROM occurrence WHERE deck_id = d.id)
+		OR token_count IS NOT (SELECT COUNT(DISTINCT sentence_id || char(31) || token_ix) FROM occurrence WHERE deck_id = d.id)
+		OR occurrence_count IS NOT (SELECT COUNT(*) FROM occurrence WHERE deck_id = d.id))`); n != 0 {
+		t.Fatalf("%s: %d decks have wrong stored totals", when, n)
+	}
+	if n := deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks WHERE (occurrence_count IS NULL) <> (word_count IS NULL)
+		OR (occurrence_count IS NULL) <> (token_count IS NULL)`); n != 0 {
+		t.Fatalf("%s: %d decks have only some of their totals", when, n)
+	}
+}
+
+func uncountedDecks(t *testing.T, db *DB) int {
+	t.Helper()
+	return deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks WHERE occurrence_count IS NULL`)
+}
+
+// Capitals matter: SQLite's lower() leaves these alone and Go's does not, and
+// the lists have always gone by SQLite's.
+var (
+	deckTotalsWords    = []string{"koira", "Äiti", "äiti", "Öljy", "Õun", "Ülo", "olla", "maa", "see", "", "a_b", "kuu"}
+	deckTotalsPOS      = []string{"NOUN", "VERB", "PROPN", ""}
+	deckTotalsSurfaces = []string{"Koira", "ÄITI", "äiti", "ÖLJY", "Õuna", "ÜLO", "on", "maa", "", "koira"}
+)
+
+// fillAwkwardDecks writes random rows straight into the tables, so that it also
+// makes data the save path never would (empty lemmas, several senses in one
+// place, cards without a deck).
+func fillAwkwardDecks(t *testing.T, db *DB, r *rand.Rand) {
+	t.Helper()
+	pick := func(words []string) string { return words[r.Intn(len(words))] }
+	lang := func() string { return []string{"FI", "ET"}[r.Intn(2)] }
+	const users = 4
+	for u := 1; u <= users; u++ {
+		createTestUser(t, db, fmt.Sprintf("u%d@example.com", u))
+	}
+	for i := r.Intn(9); i > 0; i-- {
+		deckLang := lang()
+		// The last account never owns a deck.
+		res, err := db.db.Exec(`INSERT INTO decks(user_id, title, lang, is_public, created_at) VALUES (?, 'deck', ?, ?, ?)`,
+			1+r.Intn(users-1), deckLang, r.Intn(2), fmt.Sprintf("2026-01-0%d 00:00:00", 1+r.Intn(3)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		deckID, _ := res.LastInsertId()
+		severalSenses := r.Intn(2) == 0
+		for s := r.Intn(4); s > 0; s-- {
+			sentenceID, err := db.CreateSentence(deckID, "text", deckLang)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for token := r.Intn(12); token >= 0; token-- {
+				for sense := 0; sense == 0 || (severalSenses && r.Intn(3) == 0); sense++ {
+					deckTotalsExec(t, db, `INSERT OR IGNORE INTO occurrence VALUES (?, ?, ?, ?, ?, ?)`,
+						deckID, sentenceID, token, pick(deckTotalsSurfaces), pick(deckTotalsWords), pick(deckTotalsPOS))
+				}
+			}
+		}
+		if r.Intn(2) == 0 {
+			// Subscribed, whether or not the deck is still public.
+			deckTotalsExec(t, db, `INSERT OR IGNORE INTO user_deck_subscriptions(user_id, deck_id) VALUES (?, ?)`, 1+r.Intn(users), deckID)
+		}
+	}
+	for u := 1; u <= users; u++ {
+		// From fewer to more listed words than a deck has rows.
+		for i := r.Intn(4) * r.Intn(15); i > 0; i-- {
+			deckTotalsExec(t, db, `INSERT OR IGNORE INTO user_known_lemmas(user_id, lang, lemma, pos) VALUES (?, ?, ?, ?)`,
+				u, lang(), pick(deckTotalsWords), pick(deckTotalsPOS))
+		}
+		for i := r.Intn(6); i > 0; i-- {
+			deckTotalsExec(t, db, `INSERT OR IGNORE INTO user_ignored_lemmas(user_id, lang, lemma, pos) VALUES (?, ?, ?, ?)`,
+				u, lang(), pick(deckTotalsWords), pick(deckTotalsPOS))
+		}
+		for i := r.Intn(40); i > 0; i-- {
+			var surface string
+			if err := db.db.QueryRow(`SELECT lower(?)`, pick(append(deckTotalsSurfaces, deckTotalsWords...))).Scan(&surface); err != nil {
+				t.Fatal(err)
+			}
+			deckTotalsExec(t, db, `INSERT OR IGNORE INTO cards(user_id, lang, surface_norm, lemma, pos) VALUES (?, ?, ?, ?, ?)`,
+				u, lang(), surface, pick(deckTotalsWords), pick(deckTotalsPOS))
+		}
+	}
+	// Cards for words that are in a deck, as saving one makes, for any account.
+	deckTotalsExec(t, db, fmt.Sprintf(`INSERT OR IGNORE INTO cards(user_id, lang, surface_norm, lemma, pos)
+		SELECT 1 + (o.rowid + %d) %% %d, d.lang, CASE WHEN o.surface <> '' THEN lower(o.surface) ELSE lower(o.lemma) END, o.lemma, o.pos
+		  FROM occurrence o JOIN decks d ON d.id = o.deck_id WHERE (o.rowid + %d) %% 3 > 0`, r.Intn(users), users, r.Intn(3)))
+	// New, introduced, answered; due by date, due without a date, not due.
+	deckTotalsExec(t, db, `INSERT OR IGNORE INTO card_state(card_id) SELECT id FROM cards`)
+	deckTotalsExec(t, db, `UPDATE card_state SET
+		introduced_at = CASE WHEN card_id % 3 = 0 THEN '2026-01-01 00:00:00' END,
+		last_answer_at = CASE WHEN card_id % 4 = 0 THEN '2026-01-01 00:00:00' END,
+		next_due = CASE card_id % 5 WHEN 0 THEN '2999-01-01 00:00:00' WHEN 1 THEN NULL ELSE '2026-01-02 00:00:00' END`)
+}
+
+func quarantineAwkwardWords(t *testing.T, db *DB, r *rand.Rand) {
+	t.Helper()
+	statuses := []string{"quarantined", "quarantined", "open", "fixed", "reopened"}
+	for i := r.Intn(6); i > 0; i-- {
+		surface, lemma, pos := deckTotalsSurfaces[r.Intn(len(deckTotalsSurfaces))], "", ""
+		if r.Intn(2) == 0 {
+			// May leave one of the two empty, which hides nothing.
+			lemma, pos = deckTotalsWords[r.Intn(len(deckTotalsWords))], deckTotalsPOS[r.Intn(len(deckTotalsPOS))]
+		}
+		deckTotalsExec(t, db, `INSERT OR IGNORE INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES (?, lower(?), ?, ?, ?)`,
+			[]string{"FI", "ET"}[r.Intn(2)], surface, lemma, pos, statuses[r.Intn(len(statuses))])
+	}
+}
+
+func TestDeckListsMatchAFullCount(t *testing.T) {
+	var long, short, severalSenses, due, quarantined int
+	for seed := int64(1); seed <= 30; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		db := newTestDB(t)
+		at := func(step string) string { return fmt.Sprintf("seed %d, %s", seed, step) }
+
+		fillAwkwardDecks(t, db, r)
+		requireCountedDeckNumbers(t, db, at("nothing stored"))
+
+		if err := EnsureDeckTotals(db.db); err != nil {
+			t.Fatal(err)
+		}
+		if n := uncountedDecks(t, db); n != 0 {
+			t.Fatalf("%s: %d decks left uncounted", at("start"), n)
+		}
+		requireTrueTotals(t, db, at("start"))
+		for _, d := range requireCountedDeckNumbers(t, db, at("all stored")) {
+			due += d.Due
+		}
+		long += deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks d WHERE occurrence_count > (SELECT COUNT(*) FROM user_known_lemmas WHERE user_id = d.user_id)`)
+		short += deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks d WHERE occurrence_count > 0 AND occurrence_count <= (SELECT COUNT(*) FROM user_known_lemmas WHERE user_id = d.user_id)`)
+		severalSenses += deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks WHERE occurrence_count > token_count`)
+
+		quarantineAwkwardWords(t, db, r)
+		quarantined += deckTotalsInt(t, db, `SELECT COUNT(*) FROM occurrence o JOIN decks d ON d.id = o.deck_id WHERE `+countedSuppressedOccurrence)
+		requireCountedDeckNumbers(t, db, at("quarantine"))
+
+		// Change words behind the store's back, in some decks only.
+		deckTotalsExec(t, db, `DELETE FROM occurrence WHERE deck_id = 1 AND token_ix = 0`)
+		deckTotalsExec(t, db, `UPDATE OR REPLACE occurrence SET lemma = 'kuu', pos = 'NOUN' WHERE deck_id = 2 AND token_ix = 1`)
+		requireTrueTotals(t, db, at("raw changes"))
+		requireCountedDeckNumbers(t, db, at("raw changes"))
+
+		var owner int64
+		if err := db.db.QueryRow(`SELECT user_id FROM decks WHERE id = 3`).Scan(&owner); err == nil {
+			if err := db.DeleteDeck(owner, 3); err != nil {
+				t.Fatal(err)
+			}
+		}
+		requireCountedDeckNumbers(t, db, at("deck deleted"))
+		if err := db.DeleteUserCascade(2); err != nil {
+			t.Fatal(err)
+		}
+		requireTrueTotals(t, db, at("account deleted"))
+		requireCountedDeckNumbers(t, db, at("account deleted"))
+	}
+	// The comparison proves nothing about cases the random data never reached.
+	if long == 0 || short == 0 || severalSenses == 0 || due == 0 || quarantined == 0 {
+		t.Fatalf("not covered: long=%d short=%d severalSenses=%d due=%d quarantined=%d", long, short, severalSenses, due, quarantined)
+	}
+}
+
+// totalsDeck saves a deck of two sentences, four positions and three words.
+func totalsDeck(t *testing.T, db *DB, userID int64) int64 {
+	t.Helper()
+	word := func(ix int, form, lemma string) DeckTokenInput {
+		return DeckTokenInput{TokenIx: ix, Form: form, Lemma: lemma, POS: "NOUN"}
+	}
+	deckID, err := db.CreateDeckWithSentences(userID, "deck", "FI", []DeckSentenceInput{
+		{Text: "Koira ja kissa.", Tokens: []DeckTokenInput{word(0, "Koira", "koira"), word(2, "kissa", "kissa")}},
+		{Text: "Koiran maa.", Tokens: []DeckTokenInput{word(0, "Koiran", "koira"), word(1, "maa", "maa")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return deckID
+}
+
+// Listing decks must not count their words again: that is the whole win. A
+// total that is wrong on purpose can only be shown if it was read.
+func TestDeckListsReadTheStoredTotals(t *testing.T) {
+	db := newTestDB(t)
+	user := createTestUser(t, db, "u@example.com")
+	deckID := totalsDeck(t, db, user.ID)
+	if n := deckTotalsInt(t, db, `SELECT word_count * 100 + token_count * 10 + occurrence_count FROM decks WHERE id = ?`, deckID); n != 344 {
+		t.Fatalf("saving stored word/token/occurrence counts %d, want 3, 4, 4", n)
+	}
+	deckTotalsExec(t, db, `UPDATE decks SET word_count = 77, token_count = 88, occurrence_count = 88, is_public = 1`)
+
+	list := func() (DeckStats, PublicDeckSummary) {
+		stats, err := db.GetUserDeckStats(user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		public, err := db.ListPublicDecksForUser(user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats[0], public[0]
+	}
+	stats, public := list()
+	if stats.Unique != 77 || stats.TotalTokens != 88 || public.Unique != 77 {
+		t.Fatalf("stored totals not used: words %d tokens %d public words %d", stats.Unique, stats.TotalTokens, public.Unique)
+	}
+
+	// Quarantine elsewhere leaves them in use; in this language it cannot.
+	deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES ('ET', 'koira', '', '', 'quarantined')`)
+	if stats, _ = list(); stats.Unique != 77 {
+		t.Fatalf("Estonian quarantine changed a Finnish deck: %+v", stats)
+	}
+	deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES ('FI', 'koira', '', '', 'quarantined')`)
+	if stats, _ = list(); stats.Unique != 3 || stats.TotalTokens != 3 {
+		t.Fatalf("quarantined surface not taken out: %+v", stats)
+	}
+}
+
+// Every occurrence lookup that grows with the learner's words must name the
+// word, not walk the deck, and no table may be read end to end per deck.
+func TestDeckListsLookWordsUpByIndex(t *testing.T) {
+	db := newTestDB(t)
+	for name, query := range map[string]string{"own": userDeckStatsQuery(), "public": publicDecksQuery} {
+		rows, err := db.db.Query(`EXPLAIN QUERY PLAN `+query, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, notUsed int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		rows.Close()
+		text := strings.Join(plan, "\n")
+		if !strings.Contains(text, "(deck_id=? AND lemma=? AND pos=?)") {
+			t.Errorf("%s: listed words are not looked up in the deck by index\n%s", name, text)
+		}
+		for _, table := range []string{"o", "c", "cs", "u", "s", "i"} {
+			for _, line := range plan {
+				if line == "SCAN "+table || strings.HasPrefix(line, "SCAN "+table+" ") {
+					t.Errorf("%s: reads a whole table: %s\n%s", name, line, text)
+				}
+			}
+		}
+	}
+}
+
+// A book is read by looking up the learner's words; a short text by looking up
+// its own, or a thousand of them would each pay for the whole list. The numbers
+// are the same either way, so only this notices the wrong choice.
+func TestLongDecksAreReadByListedWord(t *testing.T) {
+	db := newTestDB(t)
+	user := createTestUser(t, db, "u@example.com")
+	totalsDeck(t, db, user.ID) // four occurrences
+	for listed, want := range map[int]int{3: 1, 4: 0} {
+		if got := deckTotalsInt(t, db, `WITH RECURSIVE listed(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM listed WHERE n < ?)
+			SELECT `+longDeckExpr+` FROM decks d`, listed); got != want {
+			t.Errorf("%d listed words: long deck = %d, want %d", listed, got, want)
+		}
+	}
+}
+
+// Whoever changes a deck's words, its totals are dropped or right.
+func TestAnyOccurrenceWriteDropsTheTotals(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		write   string
+		dropped string // decks left uncounted
+	}{
+		{"insert", `INSERT INTO occurrence SELECT 1, 1, 9, 'uusi', 'uusi', 'ADJ'`, "1"},
+		{"insert already there", `INSERT OR IGNORE INTO occurrence SELECT * FROM occurrence`, ""},
+		{"insert replacing", `INSERT OR REPLACE INTO occurrence SELECT 1, 1, 0, 'x', 'koira', 'NOUN'`, "1"},
+		{"delete one", `DELETE FROM occurrence WHERE deck_id = 1 AND lemma = 'maa'`, "1"},
+		{"delete all", `DELETE FROM occurrence`, "1,2"},
+		{"change a word", `UPDATE occurrence SET lemma = 'kissa' WHERE deck_id = 2 AND lemma = 'maa'`, "2"},
+		{"move to another deck", `UPDATE occurrence SET deck_id = 2 WHERE deck_id = 1 AND lemma = 'maa'`, "1,2"},
+		{"unrelated", `UPDATE decks SET title = 'x', is_public = 1`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newTestDB(t)
+			user := createTestUser(t, db, "u@example.com")
+			totalsDeck(t, db, user.ID)
+			totalsDeck(t, db, user.ID)
+			deckTotalsExec(t, db, tc.write)
+			var dropped string
+			if err := db.db.QueryRow(`SELECT COALESCE(group_concat(id), '') FROM (SELECT id FROM decks WHERE occurrence_count IS NULL ORDER BY id)`).Scan(&dropped); err != nil {
+				t.Fatal(err)
+			}
+			if dropped != tc.dropped {
+				t.Errorf("uncounted decks %q, want %q", dropped, tc.dropped)
+			}
+			requireTrueTotals(t, db, tc.name)
+			requireCountedDeckNumbers(t, db, tc.name)
+		})
+	}
+}
+
+// Starting on a database from before the totals, or one left in any state an
+// interrupted start, an older server or a table rebuild can leave behind.
+func TestDeckTotalsUpgrade(t *testing.T) {
+	const noTriggers = `DROP TRIGGER occurrence_insert_clears_deck_totals;
+		DROP TRIGGER occurrence_delete_clears_deck_totals;
+		DROP TRIGGER occurrence_update_clears_deck_totals;`
+	const oldServerSave = `INSERT INTO decks(id, user_id, title, lang) VALUES (50, 1, 'old', 'FI');
+		INSERT INTO sentences(id, deck_id, text, lang) VALUES (500, 50, 'Kuu.', 'FI');
+		INSERT INTO occurrence VALUES (50, 500, 0, 'Kuu', 'kuu', 'NOUN'), (50, 500, 0, 'Kuu', 'kuu', 'PROPN');`
+	for _, tc := range []struct{ name, before string }{
+		{"before the totals", noTriggers + `ALTER TABLE decks DROP COLUMN word_count;
+			ALTER TABLE decks DROP COLUMN token_count; ALTER TABLE decks DROP COLUMN occurrence_count;` + oldServerSave},
+		{"stopped between columns", noTriggers + `ALTER TABLE decks DROP COLUMN token_count; ALTER TABLE decks DROP COLUMN occurrence_count;`},
+		{"stopped before the triggers", noTriggers + `UPDATE decks SET word_count = NULL, token_count = NULL, occurrence_count = NULL;`},
+		{"stopped before counting", `UPDATE decks SET word_count = NULL, token_count = NULL, occurrence_count = NULL;`},
+		{"older server saved a deck", oldServerSave},
+		// The totals look valid here, but rows changed while nothing watched.
+		{"rows changed without triggers", noTriggers + `DELETE FROM occurrence WHERE lemma = 'maa';`},
+		{"rows changed without one trigger", `DROP TRIGGER occurrence_delete_clears_deck_totals; DELETE FROM occurrence WHERE lemma = 'maa';`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "upgrade.db")
+			db, err := NewDB(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			user := createTestUser(t, db, "u@example.com")
+			totalsDeck(t, db, user.ID)
+			totalsDeck(t, db, user.ID)
+			db.Close()
+
+			raw, err := sql.Open("sqlite3", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := raw.Exec(tc.before); err != nil {
+				t.Fatal(err)
+			}
+			raw.Close()
+
+			for start := 1; start <= 2; start++ {
+				db, err = NewDB(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := uncountedDecks(t, db); n != 0 {
+					t.Errorf("start %d left %d decks uncounted", start, n)
+				}
+				requireTrueTotals(t, db, tc.name)
+				requireCountedDeckNumbers(t, db, tc.name)
+				deckTotalsExec(t, db, `DELETE FROM occurrence WHERE deck_id = 1 AND lemma = 'kissa'`)
+				requireTrueTotals(t, db, tc.name+", then a delete")
+				db.Close()
+			}
+		})
+	}
+}
+
+// Counting old decks is only a speed-up, so it must not stop the server from
+// starting, and the lists must be right without it.
+func TestStartSurvivesFailingToCountDecks(t *testing.T) {
+	db := newTestDB(t)
+	user := createTestUser(t, db, "u@example.com")
+	totalsDeck(t, db, user.ID)
+	deckTotalsExec(t, db, `UPDATE decks SET word_count = NULL, token_count = NULL, occurrence_count = NULL`)
+	deckTotalsExec(t, db, `CREATE TRIGGER refuse BEFORE UPDATE ON decks BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	if err := EnsureDeckTotals(db.db); err != nil {
+		t.Fatalf("start refused: %v", err)
+	}
+	if n := uncountedDecks(t, db); n != 1 {
+		t.Fatalf("%d uncounted decks, want the count to have failed", n)
+	}
+	requireCountedDeckNumbers(t, db, "uncounted")
+}
+
+// The card numbers beside the deck list, each counted on its own over every
+// card, as before they shared one walk and the new-card count stopped early.
+func TestReviewNumbersMatchSeparateCounts(t *testing.T) {
+	const reviewable = `
+		  FROM cards c JOIN card_state cs ON cs.card_id = c.id
+		 WHERE c.user_id = ?1 AND c.mwe_id IS NULL
+		   AND NOT EXISTS (SELECT 1 FROM user_known_lemmas u
+		        WHERE u.user_id = ?1 AND u.lang = c.lang AND u.lemma = c.lemma AND u.pos = c.pos)
+		   AND NOT EXISTS (SELECT 1 FROM user_ignored_lemmas u
+		        WHERE u.user_id = ?1 AND u.lang = c.lang AND u.lemma = c.lemma AND u.pos = c.pos)
+		   AND NOT EXISTS (SELECT 1 FROM correction_issues ci
+		        WHERE ci.status = 'quarantined' AND ci.lang = c.lang
+		          AND ((ci.lemma <> '' AND ci.pos <> '' AND ci.lemma = c.lemma AND ci.pos = c.pos)
+		            OR (ci.lemma = '' AND ci.pos = '' AND ci.norm_surface = c.surface_norm)))`
+	const introduced = ` AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)`
+
+	var dues, inReviews, capped, uncapped, usedUp int
+	for seed := int64(1); seed <= 30; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		db := newTestDB(t)
+		fillAwkwardDecks(t, db, r)
+		quarantineAwkwardWords(t, db, r)
+		deckTotalsExec(t, db, `UPDATE cards SET mwe_id = 1 WHERE id % 11 = 0`)
+		deckTotalsExec(t, db, `UPDATE card_state SET introduced_at = CURRENT_TIMESTAMP WHERE card_id % 13 = 0`)
+		deckTotalsExec(t, db, `UPDATE users SET settings_json = '{"new_per_day": 3}' WHERE id % 2 = 0`)
+
+		// The last account has no cards.
+		none := createTestUser(t, db, "none@example.com")
+		for userID := int64(1); userID <= none.ID; userID++ {
+			due, inReview, err := db.CountReviewCards(userID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			newCards, err := db.CountNewCards(userID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			allNew := deckTotalsInt(t, db, `SELECT COUNT(*)`+reviewable+` AND cs.last_answer_at IS NULL`, userID)
+			allowed := []int{3, 20}[userID%2] - deckTotalsInt(t, db, `SELECT COUNT(*) FROM cards c JOIN card_state cs ON cs.card_id = c.id
+				WHERE c.user_id = ?1 AND c.mwe_id IS NULL AND date(cs.introduced_at) = date(CURRENT_TIMESTAMP)`, userID)
+			got := [3]int{due, inReview, newCards}
+			want := [3]int{
+				deckTotalsInt(t, db, `SELECT COUNT(*)`+reviewable+introduced+` AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)`, userID),
+				deckTotalsInt(t, db, `SELECT COUNT(*)`+reviewable+introduced, userID),
+				max(0, min(allNew, allowed)),
+			}
+			if got != want {
+				t.Fatalf("seed %d account %d: due, in review, new = %v, want %v", seed, userID, got, want)
+			}
+			dues, inReviews = dues+due, inReviews+inReview
+			switch {
+			case allowed <= 0:
+				usedUp++
+			case allNew > allowed:
+				capped++
+			case allNew > 0:
+				uncapped++
+			}
+		}
+	}
+	if dues == 0 || inReviews <= dues || capped == 0 || uncapped == 0 || usedUp == 0 {
+		t.Fatalf("not covered: due=%d inReview=%d capped=%d uncapped=%d usedUp=%d", dues, inReviews, capped, uncapped, usedUp)
+	}
+}
+
+// Words are inserted in groups. Whatever the length, every word must arrive, in
+// its own sentence, including the last, partly filled group.
+func TestDeckSaveStoresEveryWord(t *testing.T) {
+	db := newTestDB(t)
+	userID := createTestUser(t, db, "u@example.com").ID
+
+	for _, words := range []int{0, 1, 499, 500, 501, 1000, 1203} {
+		var sentences []DeckSentenceInput
+		var want []string
+		for i := 0; i < words; i++ {
+			if i%7 == 0 {
+				sentences = append(sentences, DeckSentenceInput{Text: fmt.Sprintf("Lause %d.", i/7)})
+			}
+			s := &sentences[len(sentences)-1]
+			lemma := fmt.Sprintf("sana%d", i%300)
+			s.Tokens = append(s.Tokens, DeckTokenInput{TokenIx: i % 7, Form: lemma + "n", Lemma: lemma, POS: "NOUN"})
+			want = append(want, fmt.Sprintf("%s|%d|%sn|%s|NOUN", s.Text, i%7, lemma, lemma))
+		}
+		if words > 0 { // the same reading twice is stored once, as before
+			first := &sentences[0]
+			first.Tokens = append(first.Tokens, first.Tokens[0])
+		}
+		deckID, err := db.CreateDeckWithSentences(userID, "Kirja", "FI", sentences)
+		if err != nil {
+			t.Fatalf("%d words: %v", words, err)
+		}
+		rows, err := db.db.Query(`
+			SELECT s.text || '|' || o.token_ix || '|' || o.surface || '|' || o.lemma || '|' || o.pos
+			  FROM occurrence o JOIN sentences s ON s.id = o.sentence_id AND s.deck_id = o.deck_id
+			 WHERE o.deck_id = ? ORDER BY o.sentence_id, o.token_ix`, deckID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for rows.Next() {
+			var word string
+			if err := rows.Scan(&word); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, word)
+		}
+		rows.Close()
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%d words: stored %d rows, want %d, or different ones", words, len(got), len(want))
+		}
+		requireTrueTotals(t, db, fmt.Sprintf("after saving %d words", words))
+	}
+	if n := uncountedDecks(t, db); n != 0 {
+		t.Fatalf("%d saved decks have no totals", n)
+	}
+}
