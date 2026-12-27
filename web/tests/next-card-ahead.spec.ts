@@ -32,7 +32,7 @@ async function openReview(page: Page): Promise<Server> {
     queues: { FI: ['1', '2', '3', '4', '5'].map(id => makeCard(id)), ET: ['31', '32'].map(id => makeCard(id)), deck2: ['21', '22'].map(id => makeCard(id)) },
     saved: [], names: true, hold: false, held: [], refuse: 0, loads: 0,
   };
-  await page.route('**/api/me', (route) => route.fulfill(json({
+  await page.route('**/api/me*', (route) => route.fulfill(json({
     authenticated: true,
     user: { id: 1, email: 'alice@example.com', is_admin: false },
     dashboard: { known_count: 1, due_count: 9, new_capacity_today: 5, decks: [{ id: 2, title: 'Deck 2', lang: 'FI', known: 1, unique: 10, due: 9 }] },
