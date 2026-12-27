@@ -6573,6 +6573,7 @@ function renderCurrentReviewCard() {
     const hasCard = Boolean(card);
     cardEl.classList.toggle('hidden', !hasCard);
     emptyEl.classList.toggle('hidden', hasCard);
+    renderAnswerSaving();
     if (!card)
         return;
     // Starter decks (e.g. Top-1000) have no source sentence, so the API sends
@@ -6634,12 +6635,27 @@ function renderCurrentReviewCard() {
         exampleEl.innerHTML = '';
     }
 }
+// The next card shows at once, while the answer before it is still being saved.
+// It cannot be used until the server has confirmed both.
+let cardAhead = null;
+function isAnswerSaving() {
+    return cardAhead !== null && state.currentReviewCard === cardAhead;
+}
+function renderAnswerSaving() {
+    const cardEl = document.getElementById('review-card');
+    cardEl?.classList.toggle('review-card-saving', isAnswerSaving());
+    // Not "disabled": that would take the keyboard focus off the button.
+    cardEl?.querySelectorAll('.btn').forEach(btn => btn.setAttribute('aria-disabled', String(isAnswerSaving())));
+}
 // Only the newest request may show its card. A slow reply for the old language or
 // deck must not replace the card that was asked for after it.
 let newestCardRequest = 0;
 async function loadNextReviewCard(showEmptyToast) {
     if (state.role === 'anon')
         return;
+    // This request may be for another deck or language, where another card follows.
+    if (state.currentReviewCard)
+        delete state.currentReviewCard.after;
     const params = new URLSearchParams({ lang: state.activeLanguage });
     if (state.reviewDeckFilter)
         params.set('deck_id', state.reviewDeckFilter);
@@ -6663,6 +6679,13 @@ async function loadNextReviewCard(showEmptyToast) {
         const card = await resp.json();
         if (request !== newestCardRequest)
             return;
+        if (cardAhead && isAnswerSaving() && JSON.stringify({ ...card, after: undefined }) === JSON.stringify(cardAhead)) {
+            // Already on the screen, and the learner may be reading it.
+            cardAhead.after = card.after;
+            cardAhead = null;
+            renderAnswerSaving();
+            return;
+        }
         state.currentReviewCard = card;
         renderCurrentReviewCard();
     }
@@ -6678,25 +6701,38 @@ async function loadNextReviewCard(showEmptyToast) {
 let answeredCard = null;
 let nextCardAt = -Infinity;
 function isStrayReviewClick() {
-    return state.currentReviewCard === answeredCard || performance.now() - nextCardAt < STRAY_CLICK_MS;
+    return state.currentReviewCard === answeredCard || isAnswerSaving() || performance.now() - nextCardAt < STRAY_CLICK_MS;
 }
 async function showNextReviewCard() {
     countsChanged();
+    const shown = state.currentReviewCard;
     await loadNextReviewCard(false);
+    if (state.currentReviewCard !== shown)
+        startReviewCard();
+}
+function startReviewCard() {
     if (currentRoute() === '/review')
         window.scrollTo({ top: 0, behavior: 'instant' });
     nextCardAt = performance.now();
 }
 async function submitReviewAnswer(rating) {
-    const cardID = Number(state.currentReviewCard?.card_id || 0);
-    if (!cardID || isStrayReviewClick())
+    const card = state.currentReviewCard;
+    const cardID = Number(card?.card_id || 0);
+    if (!card || !cardID || isStrayReviewClick())
         return;
-    answeredCard = state.currentReviewCard;
+    answeredCard = card;
+    const after = card.after;
+    if (after) {
+        state.currentReviewCard = cardAhead = after;
+        renderCurrentReviewCard();
+        startReviewCard();
+    }
     try {
         const resp = await fetch('/api/review/answer', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
+            keepalive: true, // the learner may close the page, seeing the next card
             body: JSON.stringify({ card_id: cardID, rating }),
         });
         if (!resp.ok) {
@@ -6706,6 +6742,11 @@ async function submitReviewAnswer(rating) {
     }
     catch (err) {
         answeredCard = null;
+        if (after && state.currentReviewCard === after) {
+            state.currentReviewCard = card;
+            renderCurrentReviewCard();
+            startReviewCard();
+        }
         showToast(err.message || 'Failed to record review answer.', 'error');
     }
 }
@@ -7754,7 +7795,8 @@ function initReviewPage() {
         void flagReviewCard();
     });
     document.getElementById('review-skip')?.addEventListener('click', () => {
-        void loadNextReviewCard(true);
+        if (!isAnswerSaving())
+            void loadNextReviewCard(true);
     });
 }
 // flagReviewCard submits flag-only parser feedback from the review card back -

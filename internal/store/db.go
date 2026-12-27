@@ -3604,6 +3604,21 @@ func (d *DB) CountNewCards(userID int64) (int, error) {
 }
 
 func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*ReviewCard, error) {
+	return d.nextReviewCard(userID, deckID, lang, 0)
+}
+
+// GetReviewCardAfter returns the card GetNextReviewCard will return once
+// answeredID has been answered, or nil if nothing else is due yet. The rating
+// does not matter: each one makes the card due later than now, and the queue
+// gives what is already due before what falls due later.
+func (d *DB) GetReviewCardAfter(userID int64, deckID *int64, lang string, answeredID int64) (*ReviewCard, error) {
+	return d.nextReviewCard(userID, deckID, lang, answeredID)
+}
+
+// nextReviewCard picks the next card; with an answeredID, as if that card had
+// just been answered.
+func (d *DB) nextReviewCard(userID int64, deckID *int64, lang string, answeredID int64) (*ReviewCard, error) {
+	answeredFilter := ""
 	deckFilter := ""
 	deckOccurrenceFilter := ""
 	newCardFilter := ""
@@ -3622,6 +3637,18 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	remainingNewCards, err := d.remainingNewCardsToday(userID)
 	if err != nil {
 		return nil, err
+	}
+	if answeredID != 0 {
+		answeredFilter = ` AND cs.card_id <> ?`
+		var usesNewCard bool // as RecordReviewAnswer decides it
+		if err := d.db.QueryRow(
+			`SELECT introduced_at IS NULL AND last_answer_at IS NULL FROM card_state WHERE card_id = ?`, answeredID,
+		).Scan(&usesNewCard); err != nil {
+			return nil, err
+		}
+		if usesNewCard && remainingNewCards > 0 {
+			remainingNewCards--
+		}
 	}
 	if remainingNewCards == 0 {
 		// With "= 1" SQLite stops seeing the index as sorted by this expression,
@@ -3652,7 +3679,7 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	            FROM card_state cs
 	      CROSS JOIN cards c ON c.id = cs.card_id AND c.user_id = cs.user_id
 	           WHERE cs.user_id = ?
-	             AND ` + reviewQueueDueExpr + ` <= CURRENT_TIMESTAMP` + newCardFilter + langFilter + deckFilter + `
+	             AND ` + reviewQueueDueExpr + ` <= CURRENT_TIMESTAMP` + answeredFilter + newCardFilter + langFilter + deckFilter + `
 	             AND c.mwe_id IS NULL
 	             AND NOT EXISTS (
 	                 SELECT 1 FROM user_known_lemmas uk
@@ -3696,6 +3723,9 @@ func (d *DB) GetNextReviewCard(userID int64, deckID *int64, lang string) (*Revie
 	              ON l.lang = c.lang AND l.lemma = c.lemma AND l.pos = c.pos`
 
 	queryArgs := []any{userID}
+	if answeredID != 0 {
+		queryArgs = append(queryArgs, answeredID)
+	}
 	if lang != "" {
 		queryArgs = append(queryArgs, lang)
 	}

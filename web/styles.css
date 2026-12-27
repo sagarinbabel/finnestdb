@@ -3514,6 +3514,7 @@ body[data-auth-state="loading"] [data-role-show] { display: none !important; }
     border: 1px solid var(--border);
     border-radius: 16px;
     padding: 1.5rem;
+    position: relative;
     display: grid;
     gap: 1.25rem;
 }
@@ -3577,6 +3578,21 @@ body[data-auth-state="loading"] [data-role-show] { display: none !important; }
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
+}
+/* Sits in the card's bottom padding, so nothing moves when it shows. Only a
+   save that takes longer than a second is worth a word. */
+.review-saving {
+    position: absolute;
+    bottom: 0.2rem;
+    left: 1.5rem;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    visibility: hidden;
+}
+.review-card-saving .review-saving {
+    visibility: visible;
+    transition: visibility 0s 1s;
 }
 
 /* ── Placeholders (empty states) ────────────────────────────── */

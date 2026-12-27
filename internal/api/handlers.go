@@ -375,6 +375,10 @@ type CardResponse struct {
 	DeckCounts [][]string `json:"deck_counts"`
 	Front      CardFront  `json:"front"`
 	Back       CardBack   `json:"back"`
+	// After is the card that follows once this one is answered, so the page can
+	// show it without waiting. It is a preview: the page still asks for the next
+	// card after saving the answer, and that reply decides.
+	After *CardResponse `json:"after,omitempty"`
 }
 
 type CardFront struct {
@@ -2280,6 +2284,19 @@ func (a *API) HandleReviewNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	reply := cardResponse(card)
+	after, err := a.store.GetReviewCardAfter(auth.UserID, deckID, lang, card.CardID)
+	if err != nil {
+		// Without it the page only waits longer, so the learner still gets a card.
+		log.Printf("api: GetReviewCardAfter(%d): %v", card.CardID, err)
+	} else if after != nil {
+		afterReply := cardResponse(after)
+		reply.After = &afterReply
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+func cardResponse(card *store.ReviewCard) CardResponse {
 	deckCounts := make([][]string, 0, len(card.DeckCounts))
 	for _, pair := range card.DeckCounts {
 		deckCounts = append(deckCounts, []string{pair[0], pair[1]})
@@ -2312,7 +2329,7 @@ func (a *API) HandleReviewNext(w http.ResponseWriter, r *http.Request) {
 		frontText = card.SentenceText
 	}
 
-	writeJSON(w, http.StatusOK, CardResponse{
+	return CardResponse{
 		CardID:     strconv.FormatInt(card.CardID, 10),
 		Mode:       mode,
 		DeckCounts: deckCounts,
@@ -2331,7 +2348,7 @@ func (a *API) HandleReviewNext(w http.ResponseWriter, r *http.Request) {
 			HomographNote: card.HomographNote,
 			Examples:      examples,
 		},
-	})
+	}
 }
 
 func (a *API) HandleReviewAnswer(w http.ResponseWriter, r *http.Request) {

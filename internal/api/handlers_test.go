@@ -4519,6 +4519,66 @@ func TestDeckPatchTogglesIsPublicAdminOnly(t *testing.T) {
 	}
 }
 
+// The page shows the card in "after" as soon as this one is answered, and keeps
+// it if the next reply is, letter for letter, the same card.
+func TestReviewNextNamesTheCardThatFollows(t *testing.T) {
+	api := newTestAPI(t)
+	words := []string{"kissa", "koira", "talo"}
+	api.analyze = func(_ *store.DB, lang, text, parser string) (*parsecore.ParseResult, error) {
+		result := &parsecore.ParseResult{Lang: lang}
+		for _, w := range words {
+			result.Sentences = append(result.Sentences, parsecore.SentenceResult{
+				Text:   "Tämä on " + w + ".",
+				Tokens: []parsecore.TokenResult{{Form: w, Lemma: w, POS: "NOUN"}},
+			})
+		}
+		return result, nil
+	}
+	mux := newTestMux(t, api)
+	cookies := loginAndReturnCookies(t, mux, "after@example.com")
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := send(http.MethodPost, "/api/decks", `{"title":"Deck","lang":"FI","text":"Tämä on kissa."}`); rec.Code != http.StatusOK {
+		t.Fatalf("create status=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	named := ""
+	for i := range words {
+		rec := send(http.MethodGet, "/api/review/next?lang=FI", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("card %d: status=%d body=%q", i, rec.Code, rec.Body.String())
+		}
+		body := strings.TrimSpace(rec.Body.String())
+		var card struct {
+			CardID string          `json:"card_id"`
+			After  json.RawMessage `json:"after"`
+		}
+		if err := json.Unmarshal([]byte(body), &card); err != nil {
+			t.Fatal(err)
+		}
+		if last := i == len(words)-1; last != (card.After == nil) {
+			t.Fatalf("card %d of %d: after = %s", i+1, len(words), card.After)
+		}
+		if alone := strings.Replace(body, `,"after":`+string(card.After), "", 1); i > 0 && alone != named {
+			t.Fatalf("card %d:\nnamed %s\n came %s", i+1, named, alone)
+		}
+		named = string(card.After)
+		if rec := send(http.MethodPost, "/api/review/answer", fmt.Sprintf(`{"card_id":%s,"rating":"good"}`, card.CardID)); rec.Code != http.StatusOK {
+			t.Fatalf("answer %d: status=%d body=%q", i, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := send(http.MethodGet, "/api/review/next?lang=FI", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("after the last card: status=%d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestReviewFlowAnswerAndMarkKnown(t *testing.T) {
 	api := newTestAPI(t)
 	if err := api.store.UpsertLemma("kissa", "NOUN", "cat", "FI"); err != nil {
