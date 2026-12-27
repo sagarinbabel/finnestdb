@@ -2503,3 +2503,168 @@ test.describe('Anki import popup', () => {
     expect(destructivePutCalled).toBe(false);
   });
 });
+
+// ── 5. Nested decks: how many searches a selection costs ───────────────────
+//
+// AnkiConnect accepts about one call per 25 ms and refuses calls when too many
+// wait. Ticking one parent deck selects every deck inside it, so three searches
+// per selected deck made a 100-deck tree take 8 seconds and sometimes fail.
+
+interface NestedNote {
+  id: number;
+  deck: string;
+  word: string;
+  gloss?: string;
+  isNew?: boolean;
+  suspended?: boolean;
+}
+
+// Answers findNotes as Anki does: deck:"X" also returns the notes of every deck
+// inside X, except that "filtered" and "current" are commands and not names
+// (current = the deck last opened in Anki, here Default).
+function nestedAnkiMocks(decks: string[], notes: NestedNote[]): AnkiMocks {
+  return {
+    version: () => 6,
+    deckNames: () => decks,
+    findNotes: (params) => {
+      const query = String(params.query || '');
+      const deck = (query.match(/^deck:"(.*)"/)?.[1] ?? '').toLowerCase();
+      const name = deck === 'current' ? 'default' : deck;
+      return notes
+        .filter(n => deck !== 'filtered' && `${n.deck}::`.toLowerCase().startsWith(`${name}::`))
+        .filter(n => !(query.endsWith(' -is:new') && n.isNew))
+        .filter(n => !(query.endsWith(' -is:suspended') && n.suspended))
+        .map(n => n.id);
+    },
+    notesInfo: (params) => (params.notes as number[]).map(id => {
+      const n = notes.find(x => x.id === id)!;
+      return { noteId: id, modelName: 'Basic', fields: { Front: { value: n.word, order: 0 }, Back: { value: n.gloss ?? 'two words', order: 1 } } };
+    }),
+    modelFieldNames: () => ['Front', 'Back'],
+  };
+}
+
+const searchesIn = (calls: AnkiCall[]): string[] =>
+  calls.filter(c => c.action === 'findNotes').map(c => String(c.params.query));
+
+const threeSearches = (deck: string): string[] =>
+  [`deck:"${deck}"`, `deck:"${deck}" -is:new`, `deck:"${deck}" -is:suspended`];
+
+const savedAnkiDecks = (page: Page): Promise<string[]> =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('finest:anki-import:FI') || '{}').decks);
+
+async function captureImportedWords(page: Page): Promise<{ words: string[] | null }> {
+  const sent: { words: string[] | null } = { words: null };
+  await page.route('**/api/known-words', async (route) => {
+    if (route.request().method() !== 'POST') { await route.fallback(); return; }
+    sent.words = route.request().postDataJSON().words;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ imported: [], unresolved: [] }) });
+  });
+  return sent;
+}
+
+test.describe('Anki nested deck searches', () => {
+  // Suomi with 40 decks inside, one note in each: the note of Osa 1 is new,
+  // the note of Osa 2 is suspended, so neither is imported by default.
+  const parts = Array.from({ length: 40 }, (_, i) => `Suomi::Osa ${i + 1}`);
+  const tree = ['Default', 'Suomi', ...parts];
+  const treeNotes: NestedNote[] = parts.map((deck, i) => ({
+    id: 100 + i, deck, word: `sana${'abcdefghij'[i % 10]}${'klmn'[Math.floor(i / 10)]}`, isNew: i === 0, suspended: i === 1,
+  }));
+  const treeWords = treeNotes.slice(2).map(n => n.word);
+
+  async function openDeckPicker(page: Page, decks: string[], notes: NestedNote[]): Promise<AnkiCall[]> {
+    const calls: AnkiCall[] = [];
+    await mockMe(page, 'user', { activeLanguage: 'FI' });
+    await mockKnownWordsEmpty(page);
+    await mockAnkiConnect(page, nestedAnkiMocks(decks, notes), calls);
+    await page.goto('/#/vocab');
+    await clearStorage(page);
+    await page.getByRole('button', { name: 'Connect to Anki' }).click();
+    await expect(page.locator('#anki-import-stage-decks')).not.toHaveClass(/hidden/);
+    await page.locator('#anki-import-clear-filter').click();
+    return calls;
+  }
+
+  async function quickSync(page: Page, decks: string[], notes: NestedNote[], saved: string[]): Promise<AnkiCall[]> {
+    const calls: AnkiCall[] = [];
+    await mockMe(page, 'user', { activeLanguage: 'FI' });
+    await mockKnownWordsEmpty(page);
+    await mockAnkiConnect(page, nestedAnkiMocks(decks, notes), calls);
+    await page.goto('/#/vocab');
+    await page.evaluate((selected) => {
+      localStorage.setItem('finest:anki-import:FI', JSON.stringify({
+        filter: '', decks: selected, fieldByModel: { Basic: 'Front' },
+        includeNew: false, includeSuspended: false, replaceMode: false, lastSyncAt: Date.now(),
+      }));
+    }, saved);
+    await page.reload();
+    await page.locator('#vocab-anki-sync').click();
+    return calls;
+  }
+
+  test('ticking a parent deck costs three searches, however many decks are inside, and imports the same words', async ({ page }) => {
+    const calls = await openDeckPicker(page, tree, treeNotes);
+    const sent = await captureImportedWords(page);
+    await page.locator('[data-deck-check="Suomi"]').check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.locator('#anki-import-estimate')).toContainText('38 notes');
+    expect(searchesIn(calls).sort()).toEqual(threeSearches('Suomi').sort());
+
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect.poll(() => sent.words).toEqual(treeWords);
+    // The saved choice still names every ticked deck: a later visit must show
+    // the same ticks, and quick sync must notice when one of them is gone.
+    expect((await savedAnkiDecks(page)).sort()).toEqual(['Suomi', ...parts].sort());
+  });
+
+  test('quick sync of a saved parent deck costs three searches and imports the same words', async ({ page }) => {
+    const sent = await captureImportedWords(page);
+    const calls = await quickSync(page, tree, treeNotes, ['Suomi', ...parts]);
+    await expect.poll(() => sent.words).toEqual(treeWords);
+    expect(searchesIn(calls).sort()).toEqual(threeSearches('Suomi').sort());
+    expect((await savedAnkiDecks(page)).sort()).toEqual(['Suomi', ...parts].sort());
+  });
+
+  test('without a ticked parent every ticked deck is searched, also when one name starts like another', async ({ page }) => {
+    // "Suomi::Osa 1" is not a parent of "Suomi::Osa 10".
+    const sent = await captureImportedWords(page);
+    const saved = ['Suomi::Osa 1', 'Suomi::Osa 10', 'Suomi::Osa 11'];
+    const calls = await quickSync(page, tree, treeNotes, saved);
+    await expect.poll(() => sent.words).toEqual([treeNotes[9].word, treeNotes[10].word]);
+    expect(searchesIn(calls).sort()).toEqual(saved.flatMap(threeSearches).sort());
+  });
+
+  test('a child ticked before its parent still decides the examples and the picked word field', async ({ page }) => {
+    // The first two notes found are the examples that pick the field. The child
+    // was ticked first, so its notes (single word on Front) must stay first. The
+    // parent has older notes with a sentence on Front, which would pick Back.
+    const notes: NestedNote[] = [
+      { id: 1, deck: 'Suomi', word: 'tämä on lause', gloss: 'sentence' },
+      { id: 2, deck: 'Suomi', word: 'toinen pitkä lause', gloss: 'another' },
+      { id: 8, deck: 'Suomi::Sanat', word: 'kissa', gloss: 'a cat' },
+      { id: 9, deck: 'Suomi::Sanat', word: 'koira', gloss: 'a dog' },
+    ];
+    await openDeckPicker(page, ['Default', 'Suomi', 'Suomi::Sanat'], notes);
+    await page.locator('[data-deck-toggle="Suomi"]').click();
+    await page.locator('[data-deck-check="Suomi::Sanat"]').check();
+    await page.locator('[data-deck-check="Suomi"]').check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.locator('[data-field-toggle="Basic"] .field-picker-current')).toHaveText('Front');
+  });
+
+  test('decks inside "filtered" or "current", or with a quote in the name, keep their own searches', async ({ page }) => {
+    // Anki does not read these outer names as parent decks, so leaving out the
+    // decks inside them would lose words without any error.
+    const notes: NestedNote[] = [
+      { id: 1, deck: 'Filtered::Verbit', word: 'juosta' },
+      { id: 2, deck: 'current::Sanat', word: 'kissa' },
+      { id: 3, deck: 'Suomi::"niin" or "näin"', word: 'niin' },
+    ];
+    const saved = ['Filtered', 'Filtered::Verbit', 'current', 'current::Sanat', 'Suomi', 'Suomi::"niin" or "näin"'];
+    const sent = await captureImportedWords(page);
+    const calls = await quickSync(page, ['Default', ...saved], notes, saved);
+    await expect.poll(() => sent.words).toEqual(['juosta', 'kissa', 'niin']);
+    expect(searchesIn(calls).sort()).toEqual(saved.flatMap(threeSearches).sort());
+  });
+});
