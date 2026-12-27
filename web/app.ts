@@ -3346,7 +3346,7 @@ async function runSyncDiscovery(sessionID: number): Promise<SyncDiscoveryResultO
         }
 
         // Fetch notes (all + studied + non-suspended sets per deck).
-        const decks = Array.from(ankiImport.selected);
+        const decks = ankiDecksToSearch(ankiImport.selected);
         const perDeck = await Promise.all(decks.map(async (d) => {
             const [all, studied, notSuspended] = await Promise.all([
                 ankiInvoke<number[]>('findNotes', { query: `deck:"${d}"` }),
@@ -3521,6 +3521,23 @@ async function connectAndLoadDecks(): Promise<void> {
         showToast(err.message || 'Failed to connect to Anki.', 'error');
         openAnkiSetupModal();
     }
+}
+
+// The selected decks that need a `deck:"X"` search of their own. That search
+// already returns the notes of every deck inside X, and AnkiConnect accepts only
+// about one call per 25 ms, so a deck is left out when a deck it sits in comes
+// earlier in the selection. "Earlier" keeps the notes in the same order as
+// searching every deck: that order decides the example words and the field
+// picked for a card type. Kept as they are: decks inside "filtered" or "current"
+// (Anki reads those two names as commands, not as a parent deck) and names with
+// a double quote (it ends the search text early).
+function ankiDecksToSearch(selected: Set<string>): string[] {
+    const earlier = new Set<string>();
+    return Array.from(selected).filter(name => {
+        const covered = ancestorPaths(name).some(outer => earlier.has(outer));
+        earlier.add(name);
+        return !covered || /^(filtered|current)::|"/i.test(name);
+    });
 }
 
 function ancestorPaths(deckName: string): string[] {
@@ -3698,7 +3715,7 @@ async function loadAnkiModelsForSelection(): Promise<void> {
     if (fieldsContainer) fieldsContainer.innerHTML = '';
 
     try {
-        const decks = Array.from(ankiImport.selected);
+        const decks = ankiDecksToSearch(ankiImport.selected);
         // For each selected deck, fetch the full note set plus two subsets:
         //   - "studied"      = notes with at least one non-new card (-is:new)
         //   - "notSuspended" = notes with at least one non-suspended card
