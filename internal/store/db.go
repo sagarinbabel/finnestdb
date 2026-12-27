@@ -4524,17 +4524,18 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 	defer tx.Rollback()
 
 	var (
-		status string
-		lang   string
-		form   string
-		lemma  string
-		pos    string
+		status  string
+		lang    string
+		surface string
+		form    string
+		lemma   string
+		pos     string
 	)
 	if err := tx.QueryRow(
-		`SELECT status, lang, lower(trim(surface)), proposed_lemma, proposed_pos
+		`SELECT status, lang, surface, lower(trim(surface)), proposed_lemma, proposed_pos
 		   FROM parse_feedback WHERE id = ?`,
 		feedbackID,
-	).Scan(&status, &lang, &form, &lemma, &pos); err != nil {
+	).Scan(&status, &lang, &surface, &form, &lemma, &pos); err != nil {
 		return false, err
 	}
 	if status != FeedbackStatusAccepted {
@@ -4564,16 +4565,25 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 		).Scan(&snapshots); err != nil {
 			return false, err
 		}
+		// Delete by primary key: parse_feedback_id has no index, so matching on
+		// it alone reads the whole dictionary while holding the write lock. That
+		// hits more than old databases, because flag-only reports and corrections
+		// that only added rows also restore nothing and land here.
 		if snapshots == 0 {
+			keyForm, keyLemma, keyPOS, keyLang := overrideKey(surface, lemma, pos, lang)
 			if _, err := tx.Exec(
-				`DELETE FROM forms WHERE source = ? AND parse_feedback_id = ?`,
-				SourceCustomOverrides, feedbackID,
+				`DELETE FROM forms
+				  WHERE form = ? AND lang = ? AND lemma = ? AND pos = ?
+				    AND source = ? AND parse_feedback_id = ?`,
+				keyForm, keyLang, keyLemma, keyPOS, SourceCustomOverrides, feedbackID,
 			); err != nil {
 				return false, err
 			}
 			if _, err := tx.Exec(
-				`DELETE FROM lemmas WHERE source = ? AND parse_feedback_id = ?`,
-				SourceCustomOverrides, feedbackID,
+				`DELETE FROM lemmas
+				  WHERE lemma = ? AND pos = ? AND lang = ?
+				    AND source = ? AND parse_feedback_id = ?`,
+				keyLemma, keyPOS, keyLang, SourceCustomOverrides, feedbackID,
 			); err != nil {
 				return false, err
 			}
@@ -4616,11 +4626,19 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 	return goldCandidateAffected, nil
 }
 
+// overrideKey spells the dictionary key an accepted correction is stored under.
+// Accepting and retracting share it: a retraction that spelled the key any other
+// way (SQL lower() leaves Ä/Ö/Õ/Ü alone) would leave the correction live.
+func overrideKey(surface, proposedLemma, proposedPOS, feedbackLang string) (form, lemma, pos, lang string) {
+	return strings.ToLower(strings.TrimSpace(surface)),
+		strings.TrimSpace(proposedLemma),
+		strings.TrimSpace(proposedPOS),
+		strings.TrimSpace(feedbackLang)
+}
+
 func writeAcceptedParseFeedbackOverride(tx *sql.Tx, feedback ParseFeedback) error {
-	lemma := strings.TrimSpace(feedback.ProposedLemma)
-	pos := strings.TrimSpace(feedback.ProposedPOS)
-	lang := strings.TrimSpace(feedback.Lang)
-	form := strings.ToLower(strings.TrimSpace(feedback.Surface))
+	form, lemma, pos, lang := overrideKey(
+		feedback.Surface, feedback.ProposedLemma, feedback.ProposedPOS, feedback.Lang)
 	if lemma == "" || pos == "" || lang == "" || form == "" {
 		return fmt.Errorf("accepted parse feedback %d is missing override fields", feedback.ID)
 	}
