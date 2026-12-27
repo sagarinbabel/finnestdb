@@ -34,7 +34,7 @@ const ok = (route: Route, body: unknown = {}) =>
 
 async function start(page: Page): Promise<{ signedIn: boolean }> {
   const session = { signedIn: true };
-  await page.route('**/api/me', (route) => ok(route, session.signedIn ? {
+  await page.route('**/api/me*', (route) => ok(route, session.signedIn ? {
     authenticated: true,
     user: { id: 1, email: 'alice@example.com', is_admin: false },
     dashboard: { known_count: 0, due_count: 0, new_capacity_today: 5, decks: [] },
