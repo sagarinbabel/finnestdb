@@ -357,3 +357,98 @@ func TestNonParseEndpointsBypassParserLimiter(t *testing.T) {
 		t.Fatalf("GET /api/decks status=%d want %d - non-parse endpoints must not go through the parser semaphore", rec.Code, http.StatusOK)
 	}
 }
+
+// TestShortTextsDoNotQueueBehindLongOnes holds every slot for one size of text
+// and sends both sizes. A paragraph that needs milliseconds must not wait for,
+// or be refused because of, books that need seconds; and neither size may
+// overflow into the other's slots, or the limit stops protecting the server.
+func TestShortTextsDoNotQueueBehindLongOnes(t *testing.T) {
+	t.Setenv("FINNESTDB_PARSER_MAX_CONCURRENCY", "2")
+	t.Setenv("FINNESTDB_PARSER_QUEUE_TIMEOUT_MS", "20")
+	api := newTestAPI(t)
+	parsed := func(lang string) (*parsecore.ParseResult, error) {
+		return &parsecore.ParseResult{Lang: lang, Parser: "basic"}, nil
+	}
+	api.analyze = func(_ *store.DB, lang, _, _ string) (*parsecore.ParseResult, error) { return parsed(lang) }
+	api.analyzeChapters = func(_ *store.DB, lang string, _ []parsecore.ChapterInput, _ string) (*parsecore.ParseResult, error) {
+		return parsed(lang)
+	}
+	mux := newTestMux(t, api)
+	cookies := loginAndReturnCookies(t, mux, "parser-limiter-short@example.com")
+
+	long := strings.Repeat("sana ", shortParseBytes/5+1)
+	chapter := `{"title":"Luku","text":"` + long[:shortParseBytes/4] + `"}`
+	tests := []struct {
+		name, path, body string
+		unknownLength    bool
+		short            bool
+	}{
+		{name: "paragraph", path: "/api/parse", body: `{"lang":"FI","text":"Moi vaan."}`, short: true},
+		{name: "book", path: "/api/parse", body: `{"lang":"FI","text":"` + long + `"}`},
+		{name: "one small chapter", path: "/api/parse", body: `{"lang":"FI","chapters":[` + chapter + `]}`, short: true},
+		{name: "small chapters that add up to a book", path: "/api/parse", body: `{"lang":"FI","chapters":[` + strings.Repeat(chapter+",", 4) + chapter + `]}`},
+		{name: "length not declared", path: "/api/parse", body: `{"lang":"FI","text":"Moi vaan."}`, unknownLength: true},
+		{name: "saving a paragraph", path: "/api/decks", body: `{"lang":"FI","text":"Moi vaan."}`, short: true},
+		{name: "saving a book", path: "/api/decks", body: `{"lang":"FI","text":"` + long + `"}`},
+	}
+	for _, heldShort := range []bool{false, true} {
+		held := api.parserLimiter
+		if heldShort {
+			held = api.parserLimiter.short
+		}
+		var releases []func()
+		for i := 0; i < 2; i++ {
+			release, ok := held.acquire(context.Background(), false)
+			if !ok {
+				t.Fatalf("slot %d for short=%v texts should be free", i+1, heldShort)
+			}
+			releases = append(releases, release)
+		}
+		for _, tc := range tests {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			if tc.unknownLength {
+				req.ContentLength = -1
+			}
+			for _, c := range cookies {
+				req.AddCookie(c)
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			want := http.StatusOK
+			if tc.short == heldShort {
+				want = http.StatusServiceUnavailable
+			}
+			if rec.Code != want {
+				t.Errorf("%s while the slots for short=%v texts are full: status=%d want %d body=%q", tc.name, heldShort, rec.Code, want, rec.Body.String())
+			}
+		}
+		for _, release := range releases {
+			release()
+		}
+	}
+}
+
+// TestVisitorsCannotFillEitherSetOfSlots: however many visitors arrive, with
+// short texts or long ones, a signed-in learner still gets a slot at once.
+func TestVisitorsCannotFillEitherSetOfSlots(t *testing.T) {
+	t.Setenv("FINNESTDB_PARSER_QUEUE_TIMEOUT_MS", "20")
+	for _, concurrency := range []string{"2", "3", "9"} { // with 1 there is nothing to keep back, as before
+		t.Setenv("FINNESTDB_PARSER_MAX_CONCURRENCY", concurrency)
+		lim := newParserLimiterFromEnv()
+		for _, size := range []int64{shortParseBytes, shortParseBytes + 1} {
+			visitors := 0
+			for visitors < 100 {
+				if _, ok := lim.forBody(size).acquire(context.Background(), true); !ok {
+					break
+				}
+				visitors++
+			}
+			if visitors == 0 {
+				t.Errorf("concurrency %s, %d bytes: visitors got no slot at all", concurrency, size)
+			}
+			if _, ok := lim.forBody(size).acquire(context.Background(), false); !ok {
+				t.Errorf("concurrency %s, %d bytes: %d visitors left no slot for a signed-in learner", concurrency, size, visitors)
+			}
+		}
+	}
+}

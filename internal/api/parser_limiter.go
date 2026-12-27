@@ -23,10 +23,16 @@ import (
 //     every slot in the shared pool. Signed-in requests always draw from the
 //     full pool.
 //
+// Requests of at most shortParseBytes have a second, equal set of slots, so a
+// paragraph that needs milliseconds never queues behind books that need
+// seconds. Up to twice the budget can therefore run at once, half of it short.
+// Fewer short slots than long ones would make short texts wait for each other
+// where they do not today.
+//
 // This is the simpler of the two designs called out in the launch checklist
 // (a single split budget vs. two independently-sized pools with separate
-// envs). A single total keeps capacity planning to one number; the anonymous
-// share is a fixed fraction of it rather than a second tunable.
+// envs). One number sizes both sets; the anonymous share is a fixed fraction
+// of it rather than a second tunable.
 //
 // A caller that cannot acquire a slot within the queue timeout gets 503 with
 // Retry-After, before any parser work runs.
@@ -35,6 +41,7 @@ type parserLimiter struct {
 	anon    chan struct{}
 	replies chan struct{} // answers still being sent after their slot was freed
 	timeout time.Duration
+	short   *parserLimiter // slots for short texts; nil means all texts share
 }
 
 const (
@@ -42,6 +49,11 @@ const (
 	// anonShareDivisor caps anonymous parse concurrency at 1/N of the total
 	// parser budget. N=2 matches the checklist's "at most half the slots".
 	anonShareDivisor = 2
+	// shortParseBytes is the largest request body that counts as short: about
+	// three pages. The costliest text that fits needs about 0.1 s of processor
+	// time; past this, odd texts (no full stops, chains of hyphens) grow with
+	// the square of their length and could block the short slots.
+	shortParseBytes = 10_000
 )
 
 func defaultParserMaxConcurrency() int {
@@ -61,7 +73,19 @@ func newParserLimiterFromEnv() *parserLimiter {
 	if timeoutMS < 0 {
 		timeoutMS = 0
 	}
-	return newParserLimiter(total, time.Duration(timeoutMS)*time.Millisecond)
+	lim := newParserLimiter(total, time.Duration(timeoutMS)*time.Millisecond)
+	lim.short = newParserLimiter(total, lim.timeout)
+	return lim
+}
+
+// forBody picks the set of slots for a request whose body has this many bytes.
+// The body length, unlike the text length, also counts chapters, their titles
+// and any selected meanings. A body of unknown length (-1) is treated as long.
+func (p *parserLimiter) forBody(bodyBytes int64) *parserLimiter {
+	if p != nil && p.short != nil && bodyBytes >= 0 && bodyBytes <= shortParseBytes {
+		return p.short
+	}
+	return p
 }
 
 func newParserLimiter(total int, timeout time.Duration) *parserLimiter {
