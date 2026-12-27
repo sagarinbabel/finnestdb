@@ -268,9 +268,11 @@ Shipped 2026-07-04:
   rate limiters. `FINNESTDB_PARSER_MAX_CONCURRENCY` (default
   `max(2, NumCPU-1)`) and `FINNESTDB_PARSER_QUEUE_TIMEOUT_MS` (default
   `2000`). A request that cannot get a slot in time returns 503 with
-  `Retry-After`, never a hang or a 500.
+  `Retry-After`, never a hang or a 500. Since 2026-12-27 requests up to
+  10,000 bytes have a second set of slots of the same size, so a paragraph
+  never waits behind a book.
 - [x] **Anonymous sheds first**: anonymous parse requests draw from a smaller
-  sub-pool (half the total slots, minimum 1) before the shared pool, so
+  sub-pool (half the slots of each set, minimum 1) before the shared pool, so
   anonymous load cannot exhaust every slot before a signed-in request gets a
   chance. Non-parse endpoints (deck reads, review reads/answers, known-word
   routes) have no code path through the semaphore at all.

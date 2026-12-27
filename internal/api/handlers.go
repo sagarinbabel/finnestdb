@@ -1487,7 +1487,7 @@ func (a *API) handleCreateDeck(w http.ResponseWriter, r *http.Request, auth *Aut
 
 	// Deck creation always runs signed-in (requireAuth on this route), so it
 	// draws from the full parser pool rather than the smaller anonymous share.
-	release, ok := a.parserLimiter.acquire(r.Context(), false)
+	release, ok := a.parserLimiter.forBody(r.ContentLength).acquire(r.Context(), false)
 	if !ok {
 		writeServiceUnavailable(w, "Parser is at capacity. Please retry shortly.")
 		return
@@ -2541,7 +2541,7 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	release, ok := a.parserLimiter.acquire(r.Context(), auth == nil)
+	release, ok := a.parserLimiter.forBody(r.ContentLength).acquire(r.Context(), auth == nil)
 	if !ok {
 		writeServiceUnavailable(w, "Parser is at capacity. Please retry shortly.")
 		return
