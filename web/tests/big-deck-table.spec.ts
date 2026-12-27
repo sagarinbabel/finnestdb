@@ -26,6 +26,8 @@ function makeWords(prefix: string, total = WORDS): Word[] {
 const words = makeWords('sana');
 // The same word on an early and on a late row.
 words[LATE].lemma = words[4].lemma;
+// Higher than the others, so the table's full height cannot be guessed exactly.
+words[LATE + 1].gloss = 'a long meaning '.repeat(40);
 const lemmas = (list: Word[]) => list.map((w) => w.lemma);
 const byLemma = [...words].sort((a, b) => (a.lemma < b.lemma ? -1 : a.lemma > b.lemma ? 1 : b.count - a.count));
 
