@@ -117,7 +117,8 @@ the omorfi model to `~/.cache/omorfi/`, and validates both imports.
   pair): the corresponding runtime FST step is disabled, and parsing falls back
   to dictionary and rule-based paths.
 - Missing or outdated `.bin` with the JSON present: everything works, but the
-  first parse after a restart takes seconds. Run `make gen-lemmatizer-bin`.
+  first parse after a restart takes seconds. `make build` or
+  `make gen-lemmatizer-bin` makes it.
 - Missing `omorfi` or `estnltk`: production parsing can still run; parser
   comparison baselines are unavailable until `make setup-nlp` succeeds.
 - Missing `finnestdb.db`: local app and dictionary-backed parser work are not

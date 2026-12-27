@@ -4,7 +4,7 @@
         fetch-ekilex-refresh fetch-ekilex-sample fetch-ekilex \
         reduce-ekilex \
         gen-lemmatizer-tables-fi gen-lemmatizer-tables-et gen-lemmatizer-wordlist-fi \
-        gen-lemmatizer-bin \
+        gen-lemmatizer-bin lemmatizer-bins \
         gen-catalog gen-catalog-check \
         reimport-dict-fi reimport-dict-et reimport-dict verify-dict db-invariants \
         setup-omorfi setup-estnltk eval eval-watch eval-check compare-parsers compare-parsers-et \
@@ -30,7 +30,7 @@ server: parser
 	go build -o finnestdb ./cmd/server
 
 # Build everything
-build: server
+build: server lemmatizer-bins
 	@echo "Build complete! Run './finnestdb' to start the server"
 
 # Run the server (builds if needed). Dictionary imports are optional and can be
@@ -130,6 +130,17 @@ gen-lemmatizer-tables-et:
 	go run ./cmd/genlemmatizertables -lang et -hfstol "$(HFSTOL_PATH)" \
 	  -wordlist cmd/genlemmatizertables/wordlists/et_smoke.txt \
 	  -out localdata/lemmatizer-fi-et/tables/et_min.json
+
+# Part of `make build`: makes a .bin that is missing or older than its JSON, and
+# does nothing when there are no JSON tables. The app works without the .bin
+# (only the first parse is slow), so a failure warns instead of stopping a build.
+LEMMATIZER_TABLES_JSON := $(wildcard $(foreach lang,fi et,localdata/lemmatizer-fi-et/tables/$(lang)_min.json))
+lemmatizer-bins: $(LEMMATIZER_TABLES_JSON:.json=.bin)
+
+localdata/lemmatizer-fi-et/tables/%_min.bin: localdata/lemmatizer-fi-et/tables/%_min.json
+	@echo "Making the fast .bin form of $<"
+	@go run ./cmd/genlemmatizertables -lang $* -from-json "$<" || \
+		echo "warning: $@ was not made; the first parse after a restart stays slow"
 
 # Writes fi_min.bin / et_min.bin from the JSON tables you already have, so the
 # server loads them in milliseconds. The two targets above do this themselves.
