@@ -5357,7 +5357,7 @@ function wireAmbiguityControls(root, data) {
             else if (action === 'study' || action === 'notsure') {
                 // "Not sure" behaves conservatively like study: keep selected.
                 state.selectedSenses.add(senseKey(surface, lemma, pos));
-                refreshResultsViews();
+                refreshResultsViews({ lemma, pos });
                 // Keep an open reading popover (which reuses this panel) in step.
                 if (state.readPopoverSurface === surface) {
                     const body = document.getElementById('read-popover-body');
