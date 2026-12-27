@@ -3145,6 +3145,23 @@ func (d *DB) MarkLemmaIgnored(userID int64, lang, lemma, pos string) error {
 	return tx.Commit()
 }
 
+// clearLemmaStateSurfacesSQL lists the surfaces a (lemma, pos) appears under in
+// the decks a user can study. CROSS JOIN is deliberate: SQLite keeps its written
+// order, so the search starts from decks and probes idx_occurrence_deck_lemma_pos
+// once per deck. With a plain JOIN it scans every user's occurrences instead,
+// inside ClearLemmaState's write transaction.
+const clearLemmaStateSurfacesSQL = `SELECT DISTINCT lower(o.surface)
+		   FROM decks d
+		  CROSS JOIN occurrence o ON o.deck_id = d.id
+		  WHERE (d.user_id = ?
+		         OR EXISTS (SELECT 1 FROM user_deck_subscriptions s
+		                     WHERE s.user_id = ? AND s.deck_id = d.id))
+		    AND d.lang = ?
+		    AND o.lemma = ?
+		    AND o.pos = ?
+		    AND o.surface <> ''
+		  ORDER BY lower(o.surface) ASC`
+
 // ClearLemmaState removes the given (lemma, pos) from both the known and
 // ignored lists for a user, returning the lemma to the neutral / unknown
 // state. If a deck containing this lemma was created while the lemma was
@@ -3177,17 +3194,7 @@ func (d *DB) ClearLemmaState(userID int64, lang, lemma, pos string) error {
 	// Collect distinct surfaces this (lemma, pos) appears under in decks the
 	// user can study. Deterministic order for reproducibility.
 	rows, err := tx.Query(
-		`SELECT DISTINCT lower(o.surface)
-		   FROM occurrence o
-		   JOIN decks d ON d.id = o.deck_id
-		  WHERE (d.user_id = ?
-		         OR EXISTS (SELECT 1 FROM user_deck_subscriptions s
-		                     WHERE s.user_id = ? AND s.deck_id = d.id))
-		    AND d.lang = ?
-		    AND o.lemma = ?
-		    AND o.pos = ?
-		    AND o.surface <> ''
-		  ORDER BY lower(o.surface) ASC`,
+		clearLemmaStateSurfacesSQL,
 		userID, userID, lang, lemma, pos,
 	)
 	if err != nil {
