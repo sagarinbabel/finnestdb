@@ -285,3 +285,21 @@ test('sorting far down keeps the place, with rows on the screen', async ({ page 
   expect((await place(page)).top).toBe(top);
   expect(await rowInMiddle(page)).toBe(middle);
 });
+
+// Chromium repaints a table that scrolls sideways in full for every slice: the
+// pauses on a phone doubled, and a word that long covered its row's buttons.
+test('a long word on a phone wraps and does not make the table scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await start(page);
+  const long = 'lentokonesuihkuturbiinimoottoriapumekaanikkoaliupseerioppilas';
+  await page.route('**/api/decks/4', (route) => ok(route, {
+    id: 4, title: 'Deck 4', lang: 'FI', total_tokens: 5000, created_at: '2026-01-01T00:00:00Z',
+    words: [{ ...words[0], lemma: long, forms: [long] }, ...words.slice(1, 5)],
+  }));
+  await openDeck(page, 4);
+
+  expect(await box(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  const word = (await page.locator('.lemma-side', { hasText: long }).boundingBox())!;
+  const count = (await page.locator('#word-table-body .col-count').first().boundingBox())!;
+  expect(word.x + word.width).toBeLessThanOrEqual(count.x);
+});
