@@ -5196,15 +5196,26 @@ h2 {
     height: 7px;
     background: var(--known);
     border-radius: 50%;
-    box-shadow: 0 0 0 0 var(--known);
+    position: relative;
+}
+/* The halo is a scaled disc, 7px to 21px. Animating a box-shadow instead
+   repaints the page on every frame for as long as it is open. */
+.landing-wrap .hero-eyebrow .pulse::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    background: var(--known);
+    border-radius: 50%;
+    pointer-events: none;
     animation: landing-pulse 2s infinite;
 }
 @keyframes landing-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 oklch(from var(--known) l c h / 0.5); }
-    50%      { box-shadow: 0 0 0 7px oklch(from var(--known) l c h / 0); }
+    0%, 100% { transform: scale(0.33333); opacity: 0.5; }
+    50%      { transform: scale(1);       opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .landing-wrap .hero-eyebrow .pulse { animation: none; }
+    /* Not content: none, with which Safari keeps running the animation. */
+    .landing-wrap .hero-eyebrow .pulse::after { display: none; }
 }
 
 /* Hero headline + subtitle - override the base .hero-title/.hero-subtitle

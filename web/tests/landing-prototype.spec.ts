@@ -82,6 +82,44 @@ test('eyebrow states the truthful anonymous demo promise with a pulse dot', asyn
   await expect(page.locator('#landing-page')).not.toContainText(/Ephemeral/i);
 });
 
+// The landing stays open while people read, so what it animates there runs on
+// their battery. Only transform and opacity move without repainting the page;
+// the dot used to animate box-shadow and repainted it on every frame.
+test('idle landing animates only transform and opacity', async ({ page }) => {
+  await mockAnonMe(page);
+  await page.goto('/');
+  await expect(page.locator('.landing-wrap .hero-eyebrow .pulse')).toBeVisible();
+
+  const animated = await page.evaluate(() => {
+    const properties = (animation: Animation) => (animation.effect as KeyframeEffect).getKeyframes()
+      .flatMap(({ offset, computedOffset, easing, composite, ...rest }) => Object.keys(rest));
+    const dot = document.querySelector('.landing-wrap .hero-eyebrow .pulse')!;
+    return {
+      dot: dot.getAnimations({ subtree: true }).flatMap(properties),
+      endless: document.getAnimations()
+        .filter((animation) => animation.effect!.getTiming().iterations === Infinity)
+        .flatMap(properties),
+    };
+  });
+  expect(new Set(animated.dot)).toEqual(new Set(['transform', 'opacity']));
+  for (const property of animated.endless) expect(['transform', 'opacity']).toContain(property);
+});
+
+test('reduced motion leaves a plain still dot without its halo', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockAnonMe(page);
+  await page.goto('/');
+
+  const dot = page.locator('.landing-wrap .hero-eyebrow .pulse');
+  await expect(dot).toBeVisible();
+  // Only stopping the halo would leave a 21 px disc on the dot, and hiding it
+  // with content: none would leave its animation running in Safari.
+  expect(await dot.evaluate((el) => ({
+    animations: el.getAnimations({ subtree: true }).length,
+    haloDisplay: getComputedStyle(el, '::after').display,
+  }))).toEqual({ animations: 0, haloDisplay: 'none' });
+});
+
 test('freemium band renders i / ii / iii with the truth-adjusted wording', async ({ page }) => {
   await mockAnonMe(page);
   await page.goto('/');
