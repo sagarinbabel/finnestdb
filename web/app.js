@@ -5648,6 +5648,39 @@ function readTokenStatus(rows) {
 // treats as part of a token (apostrophe, hyphen). Everything else - whitespace,
 // punctuation - is passed through as plain text.
 const TEXT_TOKEN_RE = /[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu;
+// A button for every word of a book takes seconds and gigabytes to build. So the
+// whole text goes in as plain text, cut into pieces, and only the pieces on the
+// screen and READ_AHEAD characters on either side get tappable, colored words.
+// With words always ready ahead, Tab moves from word to word through the book.
+const READ_PIECE = 1200;
+const READ_AHEAD = 3000;
+let readObserver = null;
+let colorReadTextOnScreen = () => { };
+let colorAllReadText = () => { };
+let colorReadTextAround = (_word) => { };
+// What tells that the reader is back in the text, see colorReadTextOnScreen.
+for (const event of ['focus', 'wheel', 'touchmove']) {
+    window.addEventListener(event, () => colorReadTextOnScreen(), { passive: true });
+}
+window.addEventListener('focusin', event => colorReadTextAround(event.target));
+window.addEventListener('beforeprint', () => colorAllReadText());
+// cutReadText cuts a paragraph into pieces, always before white space, so that no
+// word is split.
+function cutReadText(para) {
+    const pieces = [];
+    for (let start = 0; start < para.length;) {
+        let end = start + READ_PIECE;
+        while (end < para.length && !/\s/.test(para[end]))
+            end++;
+        pieces.push(para.slice(start, end));
+        start = end;
+    }
+    return pieces;
+}
+// Renders each line on its own, joining with <br> so poem/line structure survives.
+function renderReadLines(text, renderLine) {
+    return text.split('\n').map(renderLine).join('<br>');
+}
 // renderReadView renders state.currentReadText into #read-text with paragraph
 // structure preserved and each parsed surface as a tappable, state-colored span.
 // Anonymous parses get neutral coloring (no learner state exists).
@@ -5655,40 +5688,121 @@ function renderReadView(data) {
     const host = document.getElementById('read-text');
     if (!host)
         return;
+    readObserver?.disconnect();
+    colorReadTextOnScreen = colorReadTextAround = colorAllReadText = () => { };
     const source = state.currentReadText;
     if (!source.trim()) {
         host.innerHTML = '<p class="read-empty">The source text isn\'t available for this view.</p>';
         return;
     }
-    const anonymous = state.role === 'anon';
     // Split on blank lines into paragraphs; preserve single newlines as breaks.
-    const paragraphs = source.replace(/\r\n/g, '\n').split(/\n{2,}/);
-    const html = paragraphs.map(para => {
+    const texts = [];
+    const html = source.replace(/\r\n/g, '\n').split(/\n{2,}/).map(para => {
         if (!para.trim())
             return '';
-        // Render each line within a paragraph, joining with <br> so poem/line
-        // structure survives.
-        const lines = para.split('\n').map(line => renderReadLine(line, anonymous)).join('<br>');
-        return `<p class="read-para">${lines}</p>`;
+        const pieces = cutReadText(para);
+        texts.push(...pieces);
+        return `<p class="read-para">${pieces.map(text => `<span class="read-piece">${renderReadLines(text, escapeHtml)}</span>`).join('')}</p>`;
     }).join('');
     host.innerHTML = html || '<p class="read-empty">Nothing to show.</p>';
-    wireReadTokens(host, data);
+    colorReadText(host, texts, data);
+}
+// replaceReadPiece gives a piece its words and keeps a selection that starts or ends
+// in it. That may be a word just found: the browser would have focused it had it been
+// tappable, so that Tab goes on from there.
+function replaceReadPiece(piece, html) {
+    const selection = getSelection();
+    const ends = selection
+        ? [[selection.anchorNode, selection.anchorOffset], [selection.focusNode, selection.focusOffset]] : [];
+    const chars = ends.map(([node, offset]) => {
+        if (!piece.contains(node))
+            return -1;
+        const before = document.createRange();
+        before.setStart(piece, 0);
+        before.setEnd(node, offset);
+        return before.toString().length;
+    });
+    piece.innerHTML = html;
+    if (chars.every(n => n < 0))
+        return;
+    const [[anchor, anchorOffset], [focus, focusOffset]] = ends.map((end, i) => {
+        if (chars[i] < 0)
+            return end;
+        const texts = document.createTreeWalker(piece, NodeFilter.SHOW_TEXT);
+        let left = chars[i];
+        while (texts.nextNode()) {
+            const length = texts.currentNode.nodeValue.length;
+            if (left < length)
+                return [texts.currentNode, left];
+            left -= length;
+        }
+        return [piece, piece.childNodes.length];
+    });
+    selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
+    if (chars[0] >= 0 && !selection.isCollapsed && document.activeElement === document.body) {
+        anchor.parentElement.closest('.read-token')?.focus({ preventScroll: true });
+    }
+}
+function colorReadText(host, texts, data) {
+    const pieces = Array.from(host.querySelectorAll('.read-piece'));
+    const color = (i) => {
+        const piece = pieces[i];
+        if (!piece.classList.contains('read-piece'))
+            return; // done before
+        piece.classList.remove('read-piece');
+        const anonymous = state.role === 'anon';
+        replaceReadPiece(piece, renderReadLines(texts[i], line => renderReadLine(line, anonymous)));
+        wireReadTokens(piece, data);
+    };
+    const colorAround = (i) => {
+        for (const step of [1, -1]) {
+            for (let at = i, chars = 0; at in pieces && chars < READ_AHEAD; at += step) {
+                color(at);
+                chars += texts[at].length;
+            }
+        }
+    };
+    const index = new Map(pieces.map((piece, i) => [piece, i]));
+    const onScreen = new Set();
+    colorReadTextOnScreen = () => keepReadPopoverAtWord(() => onScreen.forEach(colorAround));
+    // Tab can be faster than the observer.
+    colorReadTextAround = word => {
+        const i = index.get(word.parentElement);
+        if (i !== undefined)
+            colorAround(i);
+    };
+    colorAllReadText = () => pieces.forEach((_, i) => color(i));
+    readObserver = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            const i = index.get(entry.target);
+            if (entry.isIntersecting)
+                onScreen.add(i);
+            else
+                onScreen.delete(i);
+        }
+        // The page has no focus while the browser's find bar is open. New nodes
+        // would take the mark off the word it found, so wait for the reader.
+        if (document.hasFocus())
+            colorReadTextOnScreen();
+    });
+    pieces.forEach(piece => readObserver.observe(piece));
+    if (pieces.length > 0) {
+        colorAround(0); // no plain first frame
+        colorAround(pieces.length - 1); // Shift+Tab enters the text at its end
+    }
 }
 function readTokenClass(surface, rows, anonymous) {
     const status = anonymous ? 'neutral' : readTokenStatus(rows);
     return `read-token is-${status}${state.ambiguityBySurface.has(surface) ? ' is-ambiguous' : ''}`;
 }
-// refreshWordInReadView recolors one word's tokens; the rest of the text stands.
-function refreshWordInReadView(data, lemma, pos) {
-    if (state.role === 'anon') { // signed out: every token loses its color
-        renderReadView(data);
-        return;
-    }
+// refreshReadView recolors the tokens in place, only those of one word if given.
+function refreshReadView(word) {
+    const anonymous = state.role === 'anon'; // signed out: every token loses its color
     document.querySelectorAll('#read-text .read-token').forEach(span => {
         const surface = span.dataset.readSurface || '';
         const rows = state.formIndex.get(surface) || [];
-        if (rows.some(w => w.lemma === lemma && w.pos === pos)) {
-            span.className = readTokenClass(surface, rows, false);
+        if (!word || anonymous || rows.some(w => w.lemma === word.lemma && w.pos === word.pos)) {
+            span.className = readTokenClass(surface, rows, anonymous);
         }
     });
 }
@@ -5719,8 +5833,7 @@ function renderReadLine(line, anonymous) {
         out += escapeHtml(line.slice(last));
     return out;
 }
-// wireReadTokens attaches tap/keyboard handlers to open the word popover. Rerun
-// on every render because innerHTML replacement drops listeners.
+// wireReadTokens attaches tap/keyboard handlers to open the word popover.
 function wireReadTokens(host, data) {
     host.querySelectorAll('.read-token').forEach(span => {
         const open = () => {
@@ -5848,6 +5961,19 @@ function positionReadPopover(pop, anchor) {
     pop.style.top = `${Math.round(top)}px`;
     pop.style.left = `${Math.round(left)}px`;
 }
+// keepReadPopoverAtWord moves an open popover along if change moves its word up or
+// down. The bottom sheet has no style.top and stays where it is.
+function keepReadPopoverAtWord(change) {
+    const pop = document.getElementById('read-popover');
+    const top = () => readPopoverAnchor.getBoundingClientRect().top + window.scrollY;
+    if (!pop?.style.top || !readPopoverAnchor) {
+        change();
+        return;
+    }
+    const before = top();
+    change();
+    pop.style.top = `${parseFloat(pop.style.top) + top() - before}px`;
+}
 function closeReadPopover() {
     const pop = document.getElementById('read-popover');
     const backdrop = document.getElementById('read-popover-backdrop');
@@ -5938,10 +6064,7 @@ function refreshResultsViews(word) {
     else
         renderResultsTable(data);
     if (state.currentContext !== 'deck') {
-        if (word)
-            refreshWordInReadView(data, word.lemma, word.pos);
-        else
-            renderReadView(data);
+        refreshReadView(word);
         renderCoverageReveal(data, false);
     }
 }

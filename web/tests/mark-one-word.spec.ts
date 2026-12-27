@@ -53,7 +53,7 @@ async function openResults(page: Page, tab: 'words' | 'read'): Promise<void> {
   // No click redraws every view any more, so hand the page's own full redraw to the tests.
   await page.route('**/app.js*', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: `${await response.text()}\nwindow.fullRedraw = () => refreshResultsViews();` });
+    await route.fulfill({ response, body: `${await response.text()}\nwindow.fullRedraw = () => { refreshResultsViews(); renderReadView(state.currentResults); };` });
   });
 
   await page.goto('/#/inspect');
