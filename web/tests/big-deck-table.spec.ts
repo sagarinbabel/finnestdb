@@ -34,6 +34,8 @@ const ok = (route: Route, body: unknown = {}) =>
 
 async function start(page: Page): Promise<{ signedIn: boolean }> {
   const session = { signedIn: true };
+  // A web font that arrives late changes the height of every row.
+  await page.route('https://fonts.googleapis.com/**', (route) => route.abort());
   await page.route('**/api/me*', (route) => ok(route, session.signedIn ? {
     authenticated: true,
     user: { id: 1, email: 'alice@example.com', is_admin: false },
@@ -221,9 +223,11 @@ test('rows built after the session ended have no buttons', async ({ page }) => {
   await page.locator('#results-tab-words').click();
   await expectFirstRowsOnly(page, lemmas(words));
 
-  // The recount after this mark finds the learner signed out.
+  // The recount after this mark finds the learner signed out. It may wait until a
+  // page that shows counts is opened.
   session.signedIn = false;
   await page.locator('#word-table-body .word-pill-known').first().click();
+  await page.evaluate(() => { location.hash = '#/decks'; });
   await expect(page.locator('#word-table-body button.word-pill-known')).toHaveCount(0);
   await expectFinished(page, lemmas(words));
   await expect(page.locator('#word-table-body .col-actions')).toHaveCount(0);
