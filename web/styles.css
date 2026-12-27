@@ -967,7 +967,8 @@ body {
    scroll - only the sidebar and table-section scroll, inside their own
    columns. position: fixed takes the page out of body flow, so no amount
    of inner content can push the body taller than 100vh. */
-#results-page.page {
+#results-page.page,
+#reading-page.page {
     position: fixed;
     top: var(--nav-height);
     left: 0;
@@ -1091,7 +1092,8 @@ body {
 /* On narrow viewports drop the locked viewport layout entirely. The whole
    page scrolls as one and the sidebar stacks above the results. */
 @media (max-width: 768px) {
-    #results-page.page {
+    #results-page.page,
+    #reading-page.page {
         position: static;
         top: auto;
         left: auto;
@@ -5534,6 +5536,20 @@ h2 {
     outline-offset: 2px;
     border-radius: 4px;
 }
+
+/* ── Reading page: the note stands where the results page has its figures and
+   tabs, at about their height, so the text stays put when they arrive. ── */
+.reading-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 22.6rem;
+    margin: 1.25rem 0;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    color: var(--text-secondary);
+}
+@media (max-width: 768px) { .reading-note { min-height: 25rem; } }
 
 /* ── Read view (the living text) ── */
 .read-view { margin-top: 0.25rem; }

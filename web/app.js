@@ -4578,6 +4578,43 @@ function initWorkbenchForm() {
     });
 }
 // ── Shared parse runner ────────────────────────────────────────────────────
+// Most answers come sooner, and nothing below happens. Shorter texts can be read in
+// the form's own box.
+const READING_PAGE_DELAY_MS = 3250;
+const READING_PAGE_MIN_CHARS = 10000;
+let readingText = '';
+// openReadingPage shows a text to read while its words are looked up, laid out as on
+// the results page. No word can be tapped or saved, so the answer has nothing to
+// overwrite. The route stays the form's, and whichever page is shown next replaces it.
+function openReadingPage(text, title) {
+    readingText = text;
+    document.getElementById('reading-title').textContent = title;
+    drawReadText(document.getElementById('reading-text'), text);
+    showPage('reading-page');
+    // Last, because a screen reader announces only what changes on a shown page.
+    document.getElementById('reading-note').textContent = 'Looking up the words… You can start reading.';
+}
+function isReadingPageShown(text = readingText) {
+    return text === readingText && document.getElementById('reading-page').classList.contains('active');
+}
+function clearReadingPage() {
+    document.getElementById('reading-text').innerHTML = '';
+    document.getElementById('reading-note').textContent = '';
+}
+// keepReadingPlace is for the moment before the results replace the reading page. They
+// open at their top; a reader who had scrolled gets the paragraph they were at back at
+// the same height.
+function keepReadingPlace() {
+    const paras = Array.from(document.getElementById('reading-text').children);
+    const at = window.scrollY > 0 ? paras.findIndex(para => para.getBoundingClientRect().bottom > 0) : -1;
+    const top = paras[at]?.getBoundingClientRect().top;
+    window.addEventListener('hashchange', () => {
+        clearReadingPage();
+        const para = document.getElementById('read-text').children[at];
+        if (para)
+            window.scrollBy({ top: para.getBoundingClientRect().top - top, behavior: 'instant' });
+    }, { once: true });
+}
 async function runParse(els, parserMode, context, activeBtnId) {
     // EPUB scope is per-form: only THIS form's loaded book contributes to
     // the parse input. A book held in inspect won't be parsed when the user
@@ -4626,6 +4663,15 @@ async function runParse(els, parserMode, context, activeBtnId) {
     const body = epub
         ? { lang, parser: parserMode, chapters: epub.chapters.map(ch => ({ title: ch.title, text: ch.text })) }
         : { lang, parser: parserMode, text };
+    const preview = epub ? epub.bookTitle : text.slice(0, 60);
+    const formRoute = currentRoute();
+    const readingTimer = window.setTimeout(() => {
+        // Not if they have left the form or last chose the Words tab.
+        if (context === 'inspect' && text.length >= READING_PAGE_MIN_CHARS
+            && currentRoute() === formRoute && loadResultsTab() === 'read') {
+            openReadingPage(text, quotedTitle(preview, lang));
+        }
+    }, READING_PAGE_DELAY_MS);
     try {
         const resp = await fetch('/api/parse', {
             method: 'POST',
@@ -4648,7 +4694,6 @@ async function runParse(els, parserMode, context, activeBtnId) {
         }
         const data = await resp.json();
         state.currentSourceText = text;
-        const preview = epub ? epub.bookTitle : text.slice(0, 60);
         if (epub) {
             state.resultsEpub = epub;
             state.epubChapterCache.set(-1, data);
@@ -4668,12 +4713,19 @@ async function runParse(els, parserMode, context, activeBtnId) {
         else {
             state.resultsEpub = null;
         }
+        if (isReadingPageShown(text))
+            keepReadingPlace();
         showResults(data, preview, parserMode, context);
     }
     catch (err) {
+        if (isReadingPageShown(text))
+            renderRoute(); // back to the form
         showToast(`Parse failed: ${err.message}`, 'error');
     }
     finally {
+        clearTimeout(readingTimer);
+        if (!isReadingPageShown())
+            clearReadingPage();
         if (activeBtn) {
             activeBtn.disabled = false;
             activeBtn.textContent = origLabel;
@@ -5540,6 +5592,10 @@ function renderReadView(data) {
         host.innerHTML = '<p class="read-empty">The source text isn\'t available for this view.</p>';
         return;
     }
+    colorReadText(host, drawReadText(host, source), data);
+}
+// drawReadText puts the text in as plain text and returns its pieces.
+function drawReadText(host, source) {
     // Split on blank lines into paragraphs; preserve single newlines as breaks.
     const texts = [];
     const html = source.replace(/\r\n/g, '\n').split(/\n{2,}/).map(para => {
@@ -5550,7 +5606,7 @@ function renderReadView(data) {
         return `<p class="read-para">${pieces.map(text => `<span class="read-piece">${renderReadLines(text, escapeHtml)}</span>`).join('')}</p>`;
     }).join('');
     host.innerHTML = html || '<p class="read-empty">Nothing to show.</p>';
-    colorReadText(host, texts, data);
+    return texts;
 }
 // replaceReadPiece gives a piece its words and keeps a selection that starts or ends
 // in it. That may be a word just found: the browser would have focused it had it been
@@ -5966,18 +6022,22 @@ function initResultsTabs() {
             closeReadPopover();
     });
 }
+function quotedTitle(textPreview, lang) {
+    const preview = textPreview.replace(/\s+/g, ' ').trim();
+    const ellipsis = preview.length >= 60 ? '…' : '';
+    return `"${preview}${ellipsis}" (${lang === 'FI' ? 'Finnish' : 'Estonian'})`;
+}
 // readText is what the Read view shows when that is only a part of the text.
 // Saving and feedback always use the whole of state.currentSourceText.
 function showResults(data, textPreview, parserMode, context, readText = state.currentSourceText) {
     const langName = data.lang === 'FI' ? 'Finnish' : 'Estonian';
     const preview = textPreview.replace(/\s+/g, ' ').trim();
-    const ellipsis = preview.length >= 60 ? '…' : '';
     const uniqueLemmas = data.words.length;
     const coverage = computeCoverageScore(data);
     document.body.dataset.resultsContext = context;
     document.getElementById('results-title').textContent = context === 'deck'
         ? `${preview} (${langName})`
-        : `"${preview}${ellipsis}" (${langName})`;
+        : quotedTitle(preview, data.lang);
     // Parser pill: deck shows "Saved deck", inspect shows a softer label,
     // workbench/admin shows the parser mode.
     const parserPill = document.getElementById('results-parser');
@@ -7966,6 +8026,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('nav-signout')?.addEventListener('click', handleSignout);
     document.getElementById('nav-mobile-signout')?.addEventListener('click', handleSignout);
     document.getElementById('account-delete')?.addEventListener('click', handleDeleteAccount);
+    // The route is still the form's while a text is shown on the reading page.
+    document.getElementById('reading-back')?.addEventListener('click', renderRoute);
     document.getElementById('results-back')?.addEventListener('click', () => {
         if (state.currentContext === 'deck') {
             navigate('/decks');
