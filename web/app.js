@@ -1647,12 +1647,6 @@ function renderReviewActivityChart(days) {
     }).join('');
     section.classList.remove('hidden');
 }
-async function refreshDashboardData(options = {}) {
-    await fetchMe();
-    if (options.rerenderRoute !== false) {
-        renderRoute();
-    }
-}
 // Word marks and review answers change the counts, but the pages they are made on
 // show none. The recount waits until a page that does is opened.
 let countsStale = false;
@@ -1687,6 +1681,15 @@ async function refreshDashboardSoon() {
         renderDashboard();
         showNewCounts(false, false);
     }
+}
+// Call once the server has saved a change and state holds what is known of it.
+// The page shows that now and the recount follows. Replies asked for before now
+// don't have the change, so they are dropped.
+function showSavedChange() {
+    meShown = meAsked + 1;
+    void refreshDashboardSoon();
+    renderDashboard();
+    showNewCounts(false, true);
 }
 // Redraws what the open page shows of the counts, and nothing the learner may be
 // using. The review deck filter gets its decks from the first counts only.
@@ -2059,6 +2062,17 @@ function getDeckByID(deckID) {
     return state.decks.find(deck => deck.id === deckID)
         ?? state.officialDecks.find(deck => deck.id === deckID);
 }
+function dropDeck(deckID) {
+    state.decks = state.decks.filter(deck => deck.id !== deckID);
+    if (state.dashboard)
+        state.dashboard.decks = state.decks;
+}
+// The counts of a deck just added are not known yet: "Loading…" until they are,
+// not a list without it.
+function deckAdded() {
+    state.dashboard = null;
+    showSavedChange();
+}
 function renderVocabPage() {
     const total = document.getElementById('vocab-stat-total');
     if (total) {
@@ -2147,25 +2161,47 @@ function renderKnownWordsUnresolved(unresolved) {
         ? ''
         : `Could not resolve: ${unresolved.join(', ')}`;
 }
+let knownWordsLang = ''; // language state.knownWords was loaded for, '' if that failed
+let knownWordsChanges = 0; // changes saved from this page
 async function loadKnownWords() {
     if (state.role === 'anon')
         return;
+    const lang = state.activeLanguage;
+    const changes = knownWordsChanges;
     try {
-        const resp = await fetch(`/api/known-words?lang=${encodeURIComponent(state.activeLanguage)}`, { credentials: 'same-origin' });
+        const resp = await fetch(`/api/known-words?lang=${encodeURIComponent(lang)}`, { credentials: 'same-origin' });
         if (!resp.ok)
             throw new Error(await resp.text() || 'Failed to load known words');
         const data = await resp.json();
+        if (changes !== knownWordsChanges)
+            return loadKnownWords(); // this list may lack the change
         state.knownWords = data.known_words || [];
-        const summary = document.getElementById('known-words-summary');
-        if (summary)
-            summary.textContent = state.knownWords.length === 0 ? '' : `${state.knownWords.length.toLocaleString()} known`;
-        renderKnownWordsPanel();
+        knownWordsLang = lang;
+        showKnownWords();
     }
     catch (err) {
         state.knownWords = [];
+        knownWordsLang = '';
         renderKnownWordsPanel();
         showToast(err.message || 'Failed to load known words.', 'error');
     }
+}
+function showKnownWords() {
+    const summary = document.getElementById('known-words-summary');
+    if (summary)
+        summary.textContent = state.knownWords.length === 0 ? '' : `${state.knownWords.length.toLocaleString()} known`;
+    renderKnownWordsPanel();
+}
+// Call once a change is saved and in state.knownWords. That is every known word
+// of its language, so the known counts are right without waiting for the recount.
+function knownWordsChanged() {
+    knownWordsChanges++;
+    const stats = state.languageStats[knownWordsLang];
+    if (state.dashboard && stats) {
+        state.dashboard.known_count += state.knownWords.length - stats.known_words;
+        stats.known_words = state.knownWords.length;
+    }
+    showSavedChange();
 }
 async function postKnownWords(words, source = 'manual', lang = state.activeLanguage, signal) {
     const resp = await fetch('/api/known-words', {
@@ -2227,8 +2263,8 @@ async function importKnownWords() {
         renderKnownWordsUnresolved(data.unresolved || []);
         if (summary)
             summary.textContent = describeImportResult(data);
-        await refreshDashboardData();
         await loadKnownWords();
+        knownWordsChanged();
         showToast('Known words imported.', 'success');
     }
     catch (err) {
@@ -2278,8 +2314,8 @@ async function importKnownWordsFromFile(file) {
         renderKnownWordsUnresolved(data.unresolved || []);
         if (status)
             status.textContent = `${file.name}: ${describeImportResult(data)}`;
-        await refreshDashboardData();
         await loadKnownWords();
+        knownWordsChanged();
         showToast('Known words imported.', 'success');
     }
     catch (err) {
@@ -3759,8 +3795,8 @@ async function runAnkiImport() {
                 msg.textContent = 'Done.';
             if (detail)
                 detail.textContent = describeReplaceResult(data);
-            await refreshDashboardData();
             await loadKnownWords();
+            knownWordsChanged();
             showToast('Vocabulary synced from Anki.', 'success');
         }
         else {
@@ -3775,8 +3811,8 @@ async function runAnkiImport() {
                 msg.textContent = 'Done.';
             if (detail)
                 detail.textContent = describeImportResult(data);
-            await refreshDashboardData();
             await loadKnownWords();
+            knownWordsChanged();
             showToast('Known words imported from Anki.', 'success');
         }
         // Record the successful run so the vocab page can offer the
@@ -3843,17 +3879,18 @@ async function copyAnkiSetupConfig() {
     }
 }
 async function deleteKnownWord(lemma, pos) {
+    const lang = state.activeLanguage;
     try {
-        const params = new URLSearchParams({ lang: state.activeLanguage, lemma, pos });
+        const params = new URLSearchParams({ lang, lemma, pos });
         const resp = await fetch(`/api/known-words?${params.toString()}`, {
             method: 'DELETE',
             credentials: 'same-origin',
         });
         if (!resp.ok)
             throw new Error(await resp.text() || 'Failed to remove known word');
-        state.knownWords = state.knownWords.filter(word => !(word.lemma === lemma && word.pos === pos && word.lang === state.activeLanguage));
-        renderKnownWordsPanel();
-        await refreshDashboardData();
+        state.knownWords = state.knownWords.filter(word => !(word.lemma === lemma && word.pos === pos && word.lang === lang));
+        showKnownWords();
+        knownWordsChanged();
         showToast('Known word removed.', 'success');
     }
     catch (err) {
@@ -3887,10 +3924,10 @@ async function deleteAllKnownWords() {
         });
         if (!resp.ok)
             throw new Error(await resp.text() || 'Failed to delete vocabulary');
-        state.knownWords = [];
-        renderKnownWordsPanel();
+        state.knownWords = state.knownWords.filter(word => word.lang !== lang);
+        showKnownWords();
         renderKnownWordsUnresolved([]);
-        await refreshDashboardData();
+        knownWordsChanged();
         showToast(`${langName} vocabulary cleared.`, 'success');
     }
     catch (err) {
@@ -6520,7 +6557,7 @@ async function saveCurrentResultsAsDeck() {
         // when the admin switches to the "Official decks" tab.
         if (isPublic)
             state.officialDecksLoaded = false;
-        await refreshDashboardData();
+        deckAdded();
         showToast(isPublic ? `Official deck saved (#${created.deck_id}).` : `Deck saved (#${created.deck_id}).`, 'success');
         navigate('/decks');
     }
@@ -7405,7 +7442,10 @@ async function handleDeckListClick(e) {
             });
             if (!resp.ok)
                 throw new Error(await resp.text() || 'Rename failed');
-            await refreshDashboardData();
+            const renamed = getDeckByID(deckID); // a recount may have replaced the list
+            if (renamed)
+                renamed.title = title;
+            showSavedChange();
             showToast('Deck renamed.', 'success');
         }
         catch (err) {
@@ -7445,7 +7485,12 @@ async function handleDeckListClick(e) {
             // Catalog membership changes - bust the cache so the Official
             // tab reflects the new state on next view.
             state.officialDecksLoaded = false;
-            await refreshDashboardData();
+            const changed = getDeckByID(deckID);
+            if (changed)
+                changed.is_public = nextPublic;
+            showSavedChange();
+            if (currentRoute() === '/decks/official')
+                renderRoute(); // moved there meanwhile
             showToast(nextPublic ? 'Deck published as official.' : 'Deck unpublished.', 'success');
         }
         catch (err) {
@@ -7475,7 +7520,8 @@ async function handleDeckListClick(e) {
             });
             if (!resp.ok)
                 throw new Error(await resp.text() || 'Delete failed');
-            await refreshDashboardData();
+            dropDeck(deckID);
+            showSavedChange();
             showToast('Deck deleted.', 'success');
         }
         catch (err) {
@@ -7495,7 +7541,8 @@ async function handleDeckListClick(e) {
             });
             if (!resp.ok)
                 throw new Error(await resp.text() || 'Failed to add deck');
-            await Promise.all([loadOfficialDecks(), refreshDashboardData({ rerenderRoute: false })]);
+            deckAdded();
+            await loadOfficialDecks();
             renderDecksPage();
             showToast('Added to your studying list.', 'success');
         }
@@ -7507,6 +7554,8 @@ async function handleDeckListClick(e) {
     }
     const unsubscribeDeckID = target.getAttribute('data-unsubscribe-deck');
     if (unsubscribeDeckID) {
+        if (e.detail > 1)
+            return; // second half of a double click on "Add"
         const deckID = Number(unsubscribeDeckID);
         const deck = getDeckByID(deckID);
         if (!deck)
@@ -7528,7 +7577,9 @@ async function handleDeckListClick(e) {
             });
             if (!resp.ok)
                 throw new Error(await resp.text() || 'Failed to remove deck');
-            await Promise.all([loadOfficialDecks(), refreshDashboardData({ rerenderRoute: false })]);
+            dropDeck(deckID);
+            showSavedChange();
+            await loadOfficialDecks();
             renderDecksPage();
             showToast('Removed from your studying list.', 'success');
         }

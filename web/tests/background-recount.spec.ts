@@ -319,14 +319,17 @@ test('a late recount does not replace newer numbers', async ({ page }) => {
   await go(page, '#/vocab');
   await expect.poll(() => me.held.length).toBe(1);
 
-  // Removing a known word still waits for its own, newer recount.
+  // Removing a known word shows the new number without waiting for a recount.
   me.known = 1;
   await page.getByRole('button', { name: 'Remove vesi' }).click();
-  await expect.poll(() => me.held.length).toBe(2);
-  await me.release(1);
   await expect(page.locator('.toast.success', { hasText: 'removed' })).toBeVisible();
-  await me.release(0);
-  await page.waitForTimeout(200);
+  await expect(page.locator('#vocab-stat-total')).toHaveText('0');
+  // The recount asked for before the removal says 2: it comes too late to count.
+  await me.release();
+  await expect.poll(() => me.held.length).toBe(1);
+  await expect(page.locator('#vocab-stat-total')).toHaveText('0');
+  // The one asked for after it does count.
+  await me.release();
   await expect(page.locator('#vocab-stat-total')).toHaveText('1');
 });
 
@@ -366,12 +369,15 @@ test('a count older than a mark does not stay when the newer recount fails', asy
   await expect(knownButton(page, 'kissa')).toHaveClass(/is-active/);
   me.known = 2;
   await go(page, '#/dashboard');
-  await expect.poll(() => me.held.length).toBe(2);
-  await me.held.pop()!.route.abort();
+  // The mark's recount waits for the one that is running, which is older than the mark.
+  expect(me.held.length).toBe(1);
+  await me.release();
+  await expect.poll(() => me.held.length).toBe(1);
+  await me.held.shift()!.route.abort();
   await expect(page.locator('#stat-known')).toHaveText('-');
 
   me.hold = false;
-  await me.release();
+  await go(page, '#/decks');
   await expect(page.locator('#stat-known')).toHaveText('2');
 });
 
