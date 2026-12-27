@@ -213,6 +213,28 @@ for (const early of [true, false]) {
 }
 
 for (const early of [true, false]) {
+  test(`with the session reply lost, a signed-out recount that ends ${early ? 'before' : 'after'} it does not leave the learner signed out`, async ({ page }) => {
+    const held = await hold(page);
+    await page.goto('/');
+    await answer(held.sessions, signedOut);
+    await active(page, '#landing-page');
+    await expect.poll(() => held.counts.length).toBe(1);
+    await submit(page);
+    await expect.poll(() => held.sessions.length).toBe(1);
+
+    if (early) await answer(held.counts, signedOut);
+    await lose(page, held.sessions);
+    await expect.poll(() => held.counts.length).toBe(early ? 1 : 2);
+    await answer(early ? held.counts : held.counts.splice(1), aliceFull);
+    await active(page, '#dashboard-page');
+    await expect(page.locator('#nav-signout')).toBeVisible();
+    if (!early) await answer(held.counts, signedOut);
+    await expect(page.locator('#stat-known')).toHaveText('1,234');
+    await active(page, '#dashboard-page');
+  });
+}
+
+for (const early of [true, false]) {
   test(`counts of the previous learner that come ${early ? 'before' : 'after'} the next one's session reply are not shown`, async ({ page }) => {
     const held = await hold(page);
     await page.goto('/');

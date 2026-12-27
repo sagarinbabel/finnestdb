@@ -1357,11 +1357,13 @@ function initSigninForm() {
                 throw new Error('Sign-in failed');
             }
             // Who it is comes first; the counts follow, as when the app opens.
+            const signedOutRecount = recounting;
             const session = fetchMe(false, true);
             const counts = refreshDashboardSoon();
             await session;
+            // If that reply was lost, the counts name the user too, unless they were asked for before signing in.
             if (!state.user)
-                await counts; // that reply was lost; this one names the user too
+                await (signedOutRecount ? fetchMe() : counts);
             showToast(signinMode === 'register' ? `Welcome, ${data.user.email}` : `Welcome back, ${data.user.email}`, 'success');
             // Carry-forward (USER_FLOWS "Carry-forward of anonymous parses"):
             // if the visitor had a parse open before signing in, return them to
