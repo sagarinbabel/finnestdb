@@ -317,7 +317,10 @@ go build -o bin/loadtest ./cmd/loadtest
   Grep app logs for these and alert on a sustained rate - an occasional 503
   under a burst is the semaphore working as designed, but a sustained rate
   means `FINNESTDB_PARSER_MAX_CONCURRENCY` may need raising (if the host has
-  spare CPU) or the host needs more capacity.
+  spare CPU) or the host needs more capacity. Learners on slow lines do not
+  cause them: `/api/parse` gives its slot back before it sends the answer, for
+  up to eight answers at a time, which stay in memory until they are taken
+  (about 80 MB for the largest book).
 
 Parser-health dashboards (cache hit rates, unknown-lemma counters) are
 tracked separately in TODO.md "Observability" and are not launch-gating.
