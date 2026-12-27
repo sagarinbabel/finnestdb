@@ -2296,7 +2296,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
     state.pendingLemmaStates.add(stateKey);
     trigger.disabled = true;
     if (state.currentResults) {
-        renderResultsTable(state.currentResults);
+        refreshWordInTable(state.currentResults, lemma, pos);
     }
     try {
         const body = status === 'neutral'
@@ -2332,7 +2332,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
         // Keep the table, Read view, and coverage reveal in step with the new
         // known-state, settling instantly rather than replaying the entrance
         // animation.
-        refreshResultsViews();
+        refreshResultsViews({ lemma, pos });
         lastMark = { key: stateKey, at: performance.now() };
     }
 }
@@ -5799,6 +5799,34 @@ function renderAmbiguityPanel(lang: string, amb: AmbiguousSurface): string {
     </div>`;
 }
 
+// wordStateButton is a row's Known or Ignore button. The full table render and
+// refreshWordInTable both use it, so the two can't drift apart.
+function wordStateButton(lang: string, lemma: string, pos: string, target: LemmaStateStatus): string {
+    const active = currentLemmaState(lemma, pos) === target;
+    const attrs = `data-lemma-status="${active ? 'neutral' : target}"
+                    data-lemma="${escapeAttr(lemma)}"
+                    data-pos="${escapeAttr(pos)}"
+                    ${state.pendingLemmaStates.has(lemmaStateKey(lang, lemma, pos)) ? 'disabled' : ''}`;
+    if (target === 'known') {
+        const icon = active
+            ? '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            : '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+        return `<button type="button"
+                    class="word-pill word-pill-known${active ? ' is-active' : ''}"
+                    data-tooltip="${active ? 'Mark as unknown' : 'Mark as known'}"
+                    ${attrs}>
+                    ${icon}<span>${active ? 'Known' : 'Unknown'}</span>
+                </button>`;
+    }
+    const tooltip = active ? 'Stop ignoring' : 'Ignore';
+    const trashIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.7 9.5a1 1 0 001 .9h2.6a1 1 0 001-.9L11 4M7 7v5M9 7v5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    return `<button type="button"
+                    class="word-icon-btn word-icon-ignore${active ? ' is-active' : ''}"
+                    data-tooltip="${tooltip}"
+                    aria-label="${tooltip}"
+                    ${attrs}>${trashIcon}</button>`;
+}
+
 function renderResultsTable(data: ParseResponse): void {
     const tbody = document.getElementById('word-table-body');
     const help  = document.getElementById('results-help');
@@ -5844,38 +5872,11 @@ function renderResultsTable(data: ParseResponse): void {
         const posPill = `<span class="pos-pill" data-pos="${escapeHtml(w.pos)}" data-tooltip="${escapeHtml(posLabel(w.pos))}">${escapeHtml(posAbbrev(w.pos))}</span>`;
 
         const surfaceForm = w.forms[0] || w.lemma;
-        const rowStatus = currentLemmaState(w.lemma, w.pos);
-        const rowPending = state.pendingLemmaStates.has(lemmaStateKey(data.lang, w.lemma, w.pos));
-        const isKnown = rowStatus === 'known';
-        const isIgnored = rowStatus === 'ignored';
-        const knownNextStatus = isKnown ? 'neutral' : 'known';
-        const ignoreNextStatus = isIgnored ? 'neutral' : 'ignored';
-        const knownTooltip = isKnown ? 'Mark as unknown' : 'Mark as known';
-        const ignoreTooltip = isIgnored ? 'Stop ignoring' : 'Ignore';
-        const knownIcon = isKnown
-            ? '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-            : '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-        const trashIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.7 9.5a1 1 0 001 .9h2.6a1 1 0 001-.9L11 4M7 7v5M9 7v5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         const pencilIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.5 2.5l2 2-7.5 7.5-2.5.5.5-2.5 7.5-7.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         const actionCell = showActions
             ? `<td class="col-actions"><div class="word-actions">
-                <button type="button"
-                    class="word-pill word-pill-known${isKnown ? ' is-active' : ''}"
-                    data-lemma-status="${knownNextStatus}"
-                    data-lemma="${escapeHtml(w.lemma)}"
-                    data-pos="${escapeHtml(w.pos)}"
-                    data-tooltip="${knownTooltip}"
-                    ${rowPending ? 'disabled' : ''}>
-                    ${knownIcon}<span>${isKnown ? 'Known' : 'Unknown'}</span>
-                </button>
-                <button type="button"
-                    class="word-icon-btn word-icon-ignore${isIgnored ? ' is-active' : ''}"
-                    data-lemma-status="${ignoreNextStatus}"
-                    data-lemma="${escapeHtml(w.lemma)}"
-                    data-pos="${escapeHtml(w.pos)}"
-                    data-tooltip="${ignoreTooltip}"
-                    aria-label="${ignoreTooltip}"
-                    ${rowPending ? 'disabled' : ''}>${trashIcon}</button>
+                ${wordStateButton(data.lang, w.lemma, w.pos, 'known')}
+                ${wordStateButton(data.lang, w.lemma, w.pos, 'ignored')}
                 <button type="button" class="word-icon-btn correction-btn"
                     data-lemma="${escapeHtml(w.lemma)}"
                     data-pos="${escapeHtml(w.pos)}"
@@ -5969,6 +5970,33 @@ function renderResultsTable(data: ParseResponse): void {
     wireAmbiguityControls(tbody, data);
 }
 
+// refreshWordInTable shows one word's new state by updating its own buttons.
+// Rebuilding the table for one word takes about a second on a big deck. No
+// filter, sort or row number depends on the state, so the other rows stand.
+function refreshWordInTable(data: ParseResponse, lemma: string, pos: string): void {
+    // An open meanings panel shows the state of several words, and signing out
+    // removes the buttons from every row.
+    if (state.ambiguityExpanded.size > 0 || state.role === 'anon') {
+        renderResultsTable(data);
+        return;
+    }
+    hidePortalTooltip();
+    const fresh = document.createElement('template');
+    document.querySelectorAll<HTMLButtonElement>('#word-table-body [data-lemma-status]').forEach(btn => {
+        if (btn.dataset.lemma !== lemma || btn.dataset.pos !== pos) return;
+        const target = btn.classList.contains('word-pill-known') ? 'known' : 'ignored';
+        fresh.innerHTML = wordStateButton(data.lang, lemma, pos, target);
+        const next = fresh.content.firstElementChild as HTMLButtonElement;
+        btn.disabled = next.disabled;
+        // Same state (the click itself, a failed save): nothing else to redraw.
+        if (btn.dataset.lemmaStatus === next.dataset.lemmaStatus) return;
+        Array.from(next.attributes).forEach(attr => btn.setAttribute(attr.name, attr.value));
+        btn.innerHTML = next.innerHTML;
+        // Show the new color at once: a fade would repaint the page every frame.
+        btn.getAnimations().forEach(fade => fade.finish());
+    });
+}
+
 // wireAmbiguityControls attaches the chip-toggle and per-candidate action
 // handlers for the Multiple-possible-meanings flow. Re-run on every table
 // render because innerHTML replacement drops listeners.
@@ -6014,7 +6042,7 @@ function wireAmbiguityControls(tbody: HTMLElement, data: ParseResponse): void {
             } else if (action === 'study' || action === 'notsure') {
                 // "Not sure" behaves conservatively like study: keep selected.
                 state.selectedSenses.add(senseKey(surface, lemma, pos));
-                refreshResultsViews();
+                refreshResultsViews({ lemma, pos });
                 // Keep an open reading popover (which reuses this panel) in step.
                 if (state.readPopoverSurface === surface) {
                     const body = document.getElementById('read-popover-body');
@@ -6035,7 +6063,7 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
     const key = senseKey(surface, lemma, pos);
     if (state.ambiguityKnownPending.has(key)) return;
     state.ambiguityKnownPending.add(key);
-    if (state.currentResults) renderResultsTable(state.currentResults);
+    if (state.currentResults) refreshWordInTable(state.currentResults, lemma, pos);
     try {
         const resp = await fetch('/api/lemma-state', {
             method: 'POST',
@@ -6053,7 +6081,7 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
         showToast(err.message || 'Failed to update word.', 'error');
     } finally {
         state.ambiguityKnownPending.delete(key);
-        refreshResultsViews();
+        refreshResultsViews({ lemma, pos });
         // If the reading popover is open on this surface, re-render its body so
         // the just-marked sense reflects known state.
         if (state.readPopoverSurface === surface && state.currentResults) {
@@ -6173,6 +6201,26 @@ function renderReadView(data: ParseResponse): void {
     wireReadTokens(host, data);
 }
 
+function readTokenClass(surface: string, rows: WordEntry[], anonymous: boolean): string {
+    const status = anonymous ? 'neutral' : readTokenStatus(rows);
+    return `read-token is-${status}${state.ambiguityBySurface.has(surface) ? ' is-ambiguous' : ''}`;
+}
+
+// refreshWordInReadView recolors one word's tokens; the rest of the text stands.
+function refreshWordInReadView(data: ParseResponse, lemma: string, pos: string): void {
+    if (state.role === 'anon') { // signed out: every token loses its color
+        renderReadView(data);
+        return;
+    }
+    document.querySelectorAll<HTMLElement>('#read-text .read-token').forEach(span => {
+        const surface = span.dataset.readSurface || '';
+        const rows = state.formIndex.get(surface) || [];
+        if (rows.some(w => w.lemma === lemma && w.pos === pos)) {
+            span.className = readTokenClass(surface, rows, false);
+        }
+    });
+}
+
 // renderReadLine tokenizes one line, wrapping each recognized surface in a
 // tappable span and passing through everything else as escaped plain text.
 function renderReadLine(line: string, anonymous: boolean): string {
@@ -6192,11 +6240,7 @@ function renderReadLine(line: string, anonymous: boolean): string {
             out += escapeHtml(surface);
             continue;
         }
-        const status = anonymous ? 'neutral' : readTokenStatus(rows);
-        const ambiguous = state.ambiguityBySurface.has(surface);
-        const cls = ['read-token', `is-${status}`];
-        if (ambiguous) cls.push('is-ambiguous');
-        out += `<span class="${cls.join(' ')}" role="button" tabindex="0"`
+        out += `<span class="${readTokenClass(surface, rows, anonymous)}" role="button" tabindex="0"`
             + ` data-read-surface="${escapeAttr(surface)}">${escapeHtml(surface)}</span>`;
     }
     if (last < line.length) out += escapeHtml(line.slice(last));
@@ -6368,7 +6412,7 @@ function wireReadPopoverControls(body: HTMLElement, data: ParseResponse): void {
                 const key = senseKey(surface, lemma, pos);
                 if (state.selectedSenses.has(key)) state.selectedSenses.delete(key);
                 else state.selectedSenses.add(key);
-                refreshResultsViews();
+                refreshResultsViews({ lemma, pos });
                 // Re-render the popover body in place to reflect the toggle.
                 body.innerHTML = renderReadPopoverBody(surface, data);
                 wireReadPopoverControls(body, data);
@@ -6408,13 +6452,16 @@ function redrawReadPopover(data: ParseResponse): void {
 
 // refreshResultsViews re-renders every results surface that depends on live
 // learner state (table, Read view, coverage reveal) without replaying the
-// coverage entrance animation. Both tabs stay in sync from any action.
-function refreshResultsViews(): void {
+// coverage entrance animation. Both tabs stay in sync from any action. Pass the
+// word when only one changed, so that only its row and tokens are redrawn.
+function refreshResultsViews(word?: { lemma: string; pos: string }): void {
     const data = state.currentResults;
     if (!data) return;
-    renderResultsTable(data);
+    if (word) refreshWordInTable(data, word.lemma, word.pos);
+    else renderResultsTable(data);
     if (state.currentContext !== 'deck') {
-        renderReadView(data);
+        if (word) refreshWordInReadView(data, word.lemma, word.pos);
+        else renderReadView(data);
         renderCoverageReveal(data, false);
     }
 }
