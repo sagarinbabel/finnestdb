@@ -225,6 +225,12 @@ choice is remembered in `localStorage`. There is no Read tab in the saved-deck
 context (a saved deck carries no raw source text to render); the deck view shows
 the Words table alone with its tab bar hidden.
 
+- **Long texts.** When looking up a text of 10,000 characters or more takes longer
+  than 3.25 seconds, a signed-in learner can read it meanwhile, uncolored, on a page
+  laid out like the results (only if the Read tab is their last choice). The
+  results replace it when they arrive, at the same place in the text. On the Read
+  tab, words become tappable around the screen as the learner scrolls, not all at
+  once.
 - **Coloring.** `--new` (a word with no card and not known - the words worth
   learning) gets a soft accent underline; `--learning` (a word selected to study
   in this parse) gets a highlighted tint; `--known` renders quiet/low-emphasis;
