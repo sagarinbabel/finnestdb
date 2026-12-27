@@ -625,6 +625,8 @@ function applyMeResponse(data) {
     state.dashboard = data.dashboard || null;
     state.decks = data.dashboard?.decks || [];
     state.role = computeRole(state.user);
+    if (lastDeck?.user !== state.user?.id)
+        lastDeck = null;
     if (typeof data.anon_max_chars === 'number' && data.anon_max_chars > 0) {
         state.anonMaxChars = data.anon_max_chars;
     }
@@ -1027,6 +1029,7 @@ function resetClientSessionState() {
     state.currentRow = null;
     state.currentLemmaStates.clear();
     state.currentReviewCard = null;
+    lastDeck = null;
     state.reviewDeckFilter = '';
     state.parseSessions = [];
     state.parseSessionsLoaded = false;
@@ -6256,6 +6259,10 @@ async function restoreLastParse() {
     showResults(fresh, payload.textPreview, payload.parserMode, payload.context);
     return true;
 }
+// The deck opened last, as the server sent it: opened again, the server only has
+// to say that it is unchanged. In memory only, so nothing of it stays on the
+// disk, and as text, because the page changes the parsed words.
+let lastDeck = null;
 async function loadDeckDetail(deckID) {
     document.body.dataset.resultsContext = 'deck';
     const titleEl = document.getElementById('results-title');
@@ -6265,15 +6272,28 @@ async function loadDeckDetail(deckID) {
     if (tbody)
         tbody.innerHTML = '';
     try {
-        const resp = await fetch(`/api/decks/${deckID}`, { credentials: 'same-origin' });
+        const user = state.user?.id;
+        const kept = lastDeck?.id === deckID ? lastDeck : null;
+        const resp = await fetch(`/api/decks/${deckID}`, {
+            credentials: 'same-origin',
+            headers: kept ? { 'If-None-Match': kept.tag } : {},
+        });
         if (resp.status === 404) {
             showToast('Deck not found.', 'error');
             navigate('/decks');
             return;
         }
-        if (!resp.ok)
-            throw new Error(await resp.text() || 'Failed to load deck');
-        const data = await resp.json();
+        let body = await resp.text();
+        if (kept && resp.status === 304) {
+            body = kept.body;
+        }
+        else {
+            if (!resp.ok)
+                throw new Error(body || 'Failed to load deck');
+            const tag = resp.headers.get('ETag');
+            lastDeck = tag && user && user === state.user?.id ? { user, id: deckID, tag, body } : null;
+        }
+        const data = JSON.parse(body);
         state.currentDeckID = data.id;
         state.currentDeckCreatedAt = formatDeckCreatedAt(data.created_at);
         state.currentSourceText = '';

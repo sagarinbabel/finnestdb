@@ -3847,6 +3847,99 @@ func TestGetDeckDetail(t *testing.T) {
 	}
 }
 
+// A deck opened again is only sent again if something in it changed. The tag must
+// therefore follow every change a learner can see, and must never stand in for
+// the check of who is asking.
+func TestGetDeckUnchangedNeedsNoBody(t *testing.T) {
+	api := newTestAPI(t)
+	if err := api.store.UpsertLemma("kissa", "NOUN", "cat", "FI"); err != nil {
+		t.Fatalf("UpsertLemma: %v", err)
+	}
+	api.analyze = func(_ *store.DB, lang, text, parser string) (*parsecore.ParseResult, error) {
+		return &parsecore.ParseResult{Lang: lang, Sentences: []parsecore.SentenceResult{{
+			Text:   "Kissa nukkuu.",
+			Tokens: []parsecore.TokenResult{{Form: "Kissa", Lemma: "kissa", POS: "NOUN"}},
+		}}}, nil
+	}
+	mux := newTestMux(t, api)
+	owner := loginAndReturnCookies(t, mux, "deck-tag-owner@example.com")
+	other := loginAndReturnCookies(t, mux, "deck-tag-other@example.com")
+	deckID := createDeckAndReturnID(t, mux, owner, "Tagged deck", "Kissa nukkuu.")
+	path := fmt.Sprintf("/api/decks/%d", deckID)
+
+	send := func(cookies []*http.Cookie, method, path, tag, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if tag != "" {
+			req.Header.Set("If-None-Match", tag)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, requestWithCookies(req, cookies))
+		return rec
+	}
+
+	first := send(owner, http.MethodGet, path, "", "")
+	tag := first.Header().Get("ETag")
+	if first.Code != http.StatusOK || tag == "" {
+		t.Fatalf("first open status=%d tag=%q, want 200 and a tag", first.Code, tag)
+	}
+
+	// The last three are what a compressing proxy may make of the tag.
+	hash := strings.Trim(tag, `W/"`)
+	for _, sent := range []string{tag, `"` + hash + `"`, `"` + hash + `-gzip"`, `W/"` + hash + `-gzip"`} {
+		again := send(owner, http.MethodGet, path, sent, "")
+		if again.Code != http.StatusNotModified || again.Body.Len() != 0 {
+			t.Fatalf("tag %s: status=%d with %d bytes, want 304 without a body", sent, again.Code, again.Body.Len())
+		}
+	}
+	if rec := send(other, http.MethodGet, path, tag, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("another learner with the owner's tag: status=%d want 404", rec.Code)
+	}
+	if rec := send(nil, http.MethodGet, path, tag, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out with the owner's tag: status=%d want 401", rec.Code)
+	}
+	// Without no-store a browser may keep the learner's text on the disk after sign-out.
+	for _, rec := range []*httptest.ResponseRecorder{first, send(owner, http.MethodGet, path, tag, "")} {
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("status %d: Cache-Control=%q want no-store", rec.Code, got)
+		}
+	}
+
+	changes := []struct {
+		name   string
+		change func() *httptest.ResponseRecorder
+	}{
+		{"renamed", func() *httptest.ResponseRecorder {
+			return send(owner, http.MethodPatch, path, "", `{"title":"Another name"}`)
+		}},
+		{"word marked known", func() *httptest.ResponseRecorder {
+			return send(owner, http.MethodPost, "/api/lemma-state", "", `{"lang":"FI","lemma":"kissa","pos":"NOUN","status":"known"}`)
+		}},
+		{"definition corrected", func() *httptest.ResponseRecorder {
+			if err := api.store.UpsertLemma("kissa", "NOUN", "cat, tomcat", "FI"); err != nil {
+				t.Fatalf("UpsertLemma: %v", err)
+			}
+			return &httptest.ResponseRecorder{Code: http.StatusOK}
+		}},
+		{"source text deleted", func() *httptest.ResponseRecorder {
+			return send(owner, http.MethodDelete, "/api/parse/sessions", "", "")
+		}},
+	}
+	for _, c := range changes {
+		if rec := c.change(); rec.Code != http.StatusOK {
+			t.Fatalf("%s: status=%d body=%q", c.name, rec.Code, rec.Body.String())
+		}
+		got := send(owner, http.MethodGet, path, tag, "")
+		plain := send(owner, http.MethodGet, path, "", "")
+		if got.Code != http.StatusOK || got.Body.String() != plain.Body.String() {
+			t.Fatalf("%s: old tag answered with status=%d, want 200 and the whole new deck", c.name, got.Code)
+		}
+		if tag = got.Header().Get("ETag"); tag == "" {
+			t.Fatalf("%s: no tag", c.name)
+		}
+	}
+}
+
 func TestPublicDeckCreationRequiresAdmin(t *testing.T) {
 	api := newTestAPI(t)
 	api.analyze = func(_ *store.DB, lang, text, parser string) (*parsecore.ParseResult, error) {
