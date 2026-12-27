@@ -41,6 +41,7 @@ internet ── Caddy (TLS, edge body cap, security headers)
 
 ```bash
 make parser                          # Rust tokenizer (parser/target/release/libparser.so)
+make gen-lemmatizer-bin              # with both JSON inputs, or install both prebuilt tables below
 go build -o bin/server ./cmd/server
 go build -o bin/purgeparsecontext ./cmd/purgeparsecontext
 go build -o bin/resetpassword ./cmd/resetpassword
@@ -72,7 +73,11 @@ Create a dedicated non-login user: `useradd --system --home /opt/finnestdb finne
 
 ## Database artifact
 
-Restore the production dictionary DB before first start, then verify:
+Restore the production dictionary DB before first start. Confirm that
+`sqlite3 -readonly finnestdb.db 'PRAGMA journal_mode;'` returns `wal`.
+Stop if it does not. Backups and retention purges can otherwise block saves.
+Budget space for WAL growth while the backup holds a read snapshot.
+Then verify the restored database:
 
 ```bash
 make doctor          # tooling + artifact presence
@@ -343,9 +348,33 @@ tracked separately in TODO.md "Observability" and are not launch-gating.
 
 ## Deploying an update
 
+Before replacing any files, retain the previous server, parser library, web
+assets, backup script and word tables. Check WAL mode on the actual target
+and take a verified backup before the first start. Stage both language tables
+from the matching JSON inputs or use the matching prebuilt pair.
+
+If you keep JSON fallbacks, replace both `fi_min.json` and `et_min.json`
+alongside their matching `.bin` files before restarting. A stale JSON file
+can cause the server to ignore the new binary. Run `make doctor` from a
+checkout whose `localdata/lemmatizer-fi-et/tables/` points to the installed
+tables and confirm both languages load from their `.bin` files.
+
 ```bash
-cd /opt/finnestdb/src && git pull
-make parser && go build -o /opt/finnestdb/bin/server ./cmd/server
+set -e
+cd /opt/finnestdb/src
+git pull --ff-only
+test "$(sqlite3 -readonly /opt/finnestdb/finnestdb.db 'PRAGMA journal_mode;')" = wal
+/opt/finnestdb/scripts/backup-db.sh /opt/finnestdb/finnestdb.db /opt/finnestdb/backups
+make parser
+go build -o /opt/finnestdb/bin/server ./cmd/server
+make gen-lemmatizer-bin  # omit when staging prebuilt .bin files
+tables=localdata/lemmatizer-fi-et/tables
+test -s "$tables/fi_min.bin" && test -s "$tables/et_min.bin" || exit 1
+install -d "/opt/finnestdb/$tables"
+install -m 644 "$tables/fi_min.bin" "$tables/et_min.bin" "/opt/finnestdb/$tables/"
+install -m 755 scripts/backup-db.sh /opt/finnestdb/scripts/
+install -m 755 parser/target/release/libparser.so /opt/finnestdb/parser/target/release/libparser.so.new
+mv /opt/finnestdb/parser/target/release/libparser.so.new /opt/finnestdb/parser/target/release/libparser.so
 # The app serves EVERYTHING under its web root. Exclude dev artifacts -
 # node_modules is bloat, and Playwright test-results/ contains traces and
 # screenshots that must never be publicly served.
@@ -353,14 +382,24 @@ rsync -a --delete \
   --exclude node_modules --exclude test-results --exclude tests \
   --exclude playwright.config.ts --exclude '*.ts' --exclude tsconfig.json \
   web/ /opt/finnestdb/web/
-/opt/finnestdb/scripts/backup-db.sh /opt/finnestdb/finnestdb.db /opt/finnestdb/backups  # pre-deploy snapshot
 systemctl restart finnestdb
-curl -fsS https://<domain>/api/health
+curl --retry 8 --retry-connrefused --retry-max-time 180 -fsS http://127.0.0.1:8080/api/health
 ```
 
-Schema migrations run automatically at server startup. Rollback = restore the
-previous binary and, only if the new code migrated the schema, the pre-deploy
-snapshot.
+The December performance changes run additive migrations at startup. They
+add `word_count`, `token_count` and `occurrence_count` to `decks`, three
+invalidation triggers on `occurrence`, and indexes for reads and deletion.
+The review queue also backfills `card_state.user_id` and `card_state.lang`
+from `cards` and updates the card creation trigger. Verify the owner and
+language match on every joined row, run the database invariants, then check
+Inspect, saving, reopening a deck and answering a card in both languages.
+Check the public proxy separately on an authorized launch host.
+
+For this batch, stop the service and restore the previous application files
+together if a check fails. The older server can ignore the added columns and
+indexes. Restart and repeat the checks. Restoring a database can discard
+newer learner changes. Reserve that step for a confirmed data recovery need
+and preserve the current database first.
 
 ## Seeding the cold-start starter decks
 

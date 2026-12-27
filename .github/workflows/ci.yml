@@ -92,7 +92,7 @@ jobs:
   # webServer config - requires the Rust parser to be built first.
   playwright:
     name: Playwright
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 

@@ -328,7 +328,7 @@ doctor clearly, and the documented symlink/bootstrap path restores the expected
 FI dict + FST / ET dict + Ekilex + FST quality mode. When `APP_ENV=production`,
 the server checks `finnestdb.db` before opening it for migrations or starting
 the HTTP listener. Missing, empty, stub, or undersized dictionary DBs fail
-startup. The default production minimums are 300,000,000 FI forms and 6,000,000
+startup. The default production minimums are 20,000,000 FI forms and 6,000,000
 ET forms; override only with `FINNESTDB_PRODUCTION_MIN_FORMS_FI` /
 `FINNESTDB_PRODUCTION_MIN_FORMS_ET` when the production artifact policy changes.
 `FINNESTDB_ALLOW_DEGRADED_DB=1` disables the guard and should be treated as a

@@ -10,6 +10,17 @@ introduced or modified so the docs index stays navigable.
 records why we chose to change it that way. Where the same event appears
 in both files, both entries cross-link.
 
+## 2026-12-27 - Performance release and public-alpha holds
+
+The [deployment runbook](DEPLOYMENT.md#deploying-an-update) covers binary
+word tables, WAL, the deck and review migrations, verification and rollback
+for pull requests #297–324, #326–329 and #331–336. [#325](https://github.com/sagarinbabel/finnestdb/pull/325)
+is on hold until History revalidates the signed-in learner before showing
+saved texts or enabling deletion. The [launch ledger](../TODO.md#alpha-launch-issue-ledger)
+distinguishes local starter-deck evidence from launch verification and records
+the safety findings and the hold on #330. The [readiness checklist](GO_LIVE_CHECKLIST.md#runtime-reproducibility-and-data-readiness)
+now matches the server's Finnish dictionary minimum.
+
 ## 2026-11-07 - TODO: DATA-1 ledger entry for the 8 evidence-less correction issues
 
 Running `cmd/dbrepair -fix` (shipped in PR #295) against the maintainer
