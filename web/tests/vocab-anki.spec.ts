@@ -2502,4 +2502,43 @@ test.describe('Anki import popup', () => {
     await page.waitForTimeout(1500);
     expect(destructivePutCalled).toBe(false);
   });
+
+  for (const replaceMode of [false, true]) {
+    test(`${replaceMode ? 'Replace' : 'Additive'} sync shows the words before the account is recounted`, async ({ page }) => {
+      await mockMe(page, 'user', { activeLanguage: 'ET', stats: { FI: { decks: 0, known_words: 5 }, ET: { decks: 0, known_words: 0 } } });
+      await mockAnkiConnect(page, baselineAnkiMocks());
+      let saved: string[] = [];
+      let recounts: Route[] | null = null; // held back once the words are saved
+      await page.route('**/api/me', async (route) => {
+        if (recounts) recounts.push(route);
+        else await route.fallback();
+      });
+      await page.route('**/api/known-words*', async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ known_words: saved.map(lemma => ({ lemma, pos: 'NOUN', lang: 'ET' })) }) });
+          return;
+        }
+        saved = route.request().postDataJSON().words;
+        recounts = [];
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ imported: saved, added: saved, removed: [], unresolved: [] }) });
+      });
+      await page.goto('/#/vocab');
+      await page.evaluate((replace) => {
+        localStorage.setItem('finest:anki-import:ET', JSON.stringify({
+          filter: '', decks: ['Estonian::A1'], fieldByModel: { ETBasic: 'Sõna' },
+          includeNew: false, includeSuspended: false, replaceMode: replace,
+          lastSyncAt: Date.now(), replaceConfirmSkip: true, preserveManualOnReplace: false,
+        }));
+      }, replaceMode);
+      await page.reload();
+      await expect(page.locator('#vocab-stat-total')).toHaveText('5');
+      await page.locator('#vocab-anki-sync').click();
+
+      await expect(page.locator('.toast.success', { hasText: 'Anki' })).toBeVisible();
+      await expect(page.locator('#known-words-list')).toContainText('kassi');
+      await expect(page.locator('#vocab-stat-lang')).toHaveText('3');
+      await expect(page.locator('#vocab-stat-total')).toHaveText('8');
+      await expect.poll(() => recounts!.length).toBe(1);
+    });
+  }
 });

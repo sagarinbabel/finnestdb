@@ -229,15 +229,18 @@ test('a late recount does not replace newer numbers', async ({ page }) => {
   await knownButton(page, 'kissa').click();
   await expect.poll(() => me.held.length).toBe(1);
 
-  // Removing a known word still waits for its own, newer recount.
+  // Removing a known word shows the new number without waiting for a recount.
   await page.evaluate(() => { location.hash = '#/vocab'; });
   me.known = 1;
   await page.getByRole('button', { name: 'Remove vesi' }).click();
-  await expect.poll(() => me.held.length).toBe(2);
-  await me.release(1);
   await expect(page.locator('.toast.success', { hasText: 'removed' })).toBeVisible();
-  await me.release(0);
-  await page.waitForTimeout(200);
+  await expect(page.locator('#vocab-stat-total')).toHaveText('0');
+  // The recount asked for before the removal says 2: it comes too late to count.
+  await me.release();
+  await expect.poll(() => me.held.length).toBe(1);
+  await expect(page.locator('#vocab-stat-total')).toHaveText('0');
+  // The one asked for after it does count.
+  await me.release();
   await expect(page.locator('#vocab-stat-total')).toHaveText('1');
 });
 
@@ -253,7 +256,7 @@ test('a failed recount keeps the learner in the review, and the next answer reco
   await page.waitForTimeout(500);
   await expect(page.locator('#review-page')).toHaveClass(/active/);
   await expect(page.locator('#nav-signout')).toBeVisible();
-  await expect(page.locator('#stat-known')).toHaveText('1');
+  await expect(page.locator('#stat-known')).toHaveText('-'); // not the old number, which is wrong now
 
   me.hold = false;
   me.known = 7;
