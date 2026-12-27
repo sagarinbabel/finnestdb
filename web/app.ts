@@ -426,6 +426,8 @@ const state = {
     currentParserMode:  'basic' as ParserMode,
     currentTextPreview: '',
     currentSourceText:  '',
+    // What the Read view shows of it: the chosen chapter of a book, or all.
+    currentReadText:    '',
     currentDeckID:      null as number | null,
     currentDeckCreatedAt: '' as string,
     currentRow:         null as CorrectionRowContext | null,
@@ -1462,6 +1464,7 @@ function resetClientSessionState(): void {
     state.currentResults = null;
     state.currentTextPreview = '';
     state.currentSourceText = '';
+    state.currentReadText = '';
     state.currentParserMode = 'basic';
     state.currentContext = 'inspect';
     state.currentRow = null;
@@ -4986,6 +4989,7 @@ async function selectChapter(idx: number): Promise<void> {
         showToast('That chapter has no parseable text.', 'info');
         return;
     }
+    const readText = idx === -1 ? state.currentSourceText : text;
 
     // Apply the active highlight IMMEDIATELY and yield so the browser paints
     // it before we do anything expensive. Otherwise the heavy table render
@@ -4997,7 +5001,7 @@ async function selectChapter(idx: number): Promise<void> {
     const cached = state.epubChapterCache.get(idx);
     if (cached) {
         const preview = idx === -1 ? epub.bookTitle : epub.chapters[idx].title;
-        showResults(cached, preview, state.currentParserMode, state.currentContext);
+        showResults(cached, preview, state.currentParserMode, state.currentContext, readText);
         return;
     }
 
@@ -5017,7 +5021,7 @@ async function selectChapter(idx: number): Promise<void> {
         const data: ParseResponse = await resp.json();
         state.epubChapterCache.set(idx, data);
         const preview = idx === -1 ? epub.bookTitle : epub.chapters[idx].title;
-        showResults(data, preview, state.currentParserMode, state.currentContext);
+        showResults(data, preview, state.currentParserMode, state.currentContext, readText);
     } catch (err: any) {
         showToast(err?.message || 'Chapter parse failed.', 'error');
         const fallback = state.epubChapterCache.has(-1) ? -1 : null;
@@ -6213,7 +6217,7 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
 // ── Reading surface (Read / Words tabs, the living text) ───────────────────
 //
 // The Read view is the text-first inversion of results: it renders the source
-// text (state.currentSourceText) with paragraph structure preserved, and colors
+// text (state.currentReadText) with paragraph structure preserved, and colors
 // every parsed token by its live learner state. Words is the existing lemma
 // table, untouched. The two tabs share one parse; the Read view derives its
 // per-token state from the same currentLemmaStates / selectedSenses model the
@@ -6292,13 +6296,13 @@ function readTokenStatus(rows: WordEntry[]): ReadTokenStatus {
 // punctuation - is passed through as plain text.
 const TEXT_TOKEN_RE = /[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu;
 
-// renderReadView renders state.currentSourceText into #read-text with paragraph
+// renderReadView renders state.currentReadText into #read-text with paragraph
 // structure preserved and each parsed surface as a tappable, state-colored span.
 // Anonymous parses get neutral coloring (no learner state exists).
 function renderReadView(data: ParseResponse): void {
     const host = document.getElementById('read-text');
     if (!host) return;
-    const source = state.currentSourceText;
+    const source = state.currentReadText;
     if (!source.trim()) {
         host.innerHTML = '<p class="read-empty">The source text isn\'t available for this view.</p>';
         return;
@@ -6635,7 +6639,15 @@ function initResultsTabs(): void {
     });
 }
 
-function showResults(data: ParseResponse, textPreview: string, parserMode: ParserMode, context: ResultsContext): void {
+// readText is what the Read view shows when that is only a part of the text.
+// Saving and feedback always use the whole of state.currentSourceText.
+function showResults(
+    data: ParseResponse,
+    textPreview: string,
+    parserMode: ParserMode,
+    context: ResultsContext,
+    readText: string = state.currentSourceText,
+): void {
     const langName = data.lang === 'FI' ? 'Finnish' : 'Estonian';
     const preview  = textPreview.replace(/\s+/g, ' ').trim();
     const ellipsis = preview.length >= 60 ? '…' : '';
@@ -6696,6 +6708,7 @@ function showResults(data: ParseResponse, textPreview: string, parserMode: Parse
     state.currentContext = context;
     state.currentParserMode = parserMode;
     state.currentTextPreview = preview;
+    state.currentReadText = readText;
     state.currentSort = { key: 'tokens', dir: 'desc' };
     state.currentPOSFilter = 'all';
     state.currentLemmaStates.clear();
@@ -6855,6 +6868,7 @@ interface PersistedParse {
     parserMode:     ParserMode;
     context:        ResultsContext;
     sourceText:     string;
+    readText?:      string; // only when a chapter of sourceText was on show
 }
 
 const LAST_PARSE_KEY = 'finnestdb:lastParse:v1';
@@ -6867,6 +6881,7 @@ function persistLastParse(data: ParseResponse, textPreview: string, parserMode: 
             parserMode,
             context,
             sourceText: state.currentSourceText,
+            readText: state.currentReadText === state.currentSourceText ? undefined : state.currentReadText,
         };
         sessionStorage.setItem(LAST_PARSE_KEY, JSON.stringify(payload));
     } catch {
@@ -6961,7 +6976,7 @@ async function restoreLastParse(): Promise<boolean> {
     // Refresh only learning_state. Re-posting to /api/parse would create a new
     // parse_sessions row for authenticated users, making refresh a write.
     const fresh = await hydrateLearningStates(payload.data);
-    showResults(fresh, payload.textPreview, payload.parserMode, payload.context);
+    showResults(fresh, payload.textPreview, payload.parserMode, payload.context, payload.readText);
     return true;
 }
 
