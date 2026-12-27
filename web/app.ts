@@ -572,6 +572,18 @@ function initTheme(): void {
     applyTheme(readThemeSkin(), readThemeMode());
 }
 
+// Web fonts are decoration, so index.html loads their stylesheet as
+// media="print", which never holds back the first paint. Apply it once it has
+// arrived. Done here, not in an inline onload, because the production
+// Content-Security-Policy blocks inline handlers.
+function initWebFonts(): void {
+    const link = document.getElementById('web-fonts') as HTMLLinkElement | null;
+    if (!link) return;
+    const apply = () => { link.media = 'all'; };
+    if (link.sheet) apply();
+    else link.addEventListener('load', apply, { once: true });
+}
+
 function applyTheme(skin: ThemeSkin, mode: ThemeMode): void {
     const root = document.documentElement;
     root.setAttribute('data-skin', skin);
@@ -8284,6 +8296,7 @@ function initPortalTooltips(): void {
 
 document.addEventListener('DOMContentLoaded', async () => {
     initTheme();
+    initWebFonts();
     initMobileNav();
     initSigninForm();
     initLandingForm();
