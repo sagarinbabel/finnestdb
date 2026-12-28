@@ -250,7 +250,7 @@ type byOwnerConn struct {
 	rec *byOwnerRecorder
 }
 
-func (r *byOwnerRecorder) Driver() driver.Driver { return &sqlite3.SQLiteDriver{} }
+func (r *byOwnerRecorder) Driver() driver.Driver { return storeDriver }
 
 func (r *byOwnerRecorder) Connect(context.Context) (driver.Conn, error) {
 	conn, err := r.Driver().Open(r.dsn)

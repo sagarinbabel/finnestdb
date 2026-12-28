@@ -204,48 +204,32 @@ fn try_split_numeric_hyphen(word: &str) -> Option<[String; 3]> {
 /// Merge adjacent NUM-shaped tokens that look like an SI thousand-separated
 /// number (rule R3).
 ///
-/// Pattern: a non-punct token of 1–3 ASCII digits followed by one or more
-/// non-punct tokens of exactly 3 ASCII digits. The whole run collapses into
-/// one token whose form preserves the spaces (`"250 000"`); `create_token`
-/// strips the spaces when forming the lemma so spaced and unspaced numbers
-/// group together in the words list.
-///
-/// ```text
-///   ["Maja","maksis","250","000","eurot","."]
-///       → ["Maja","maksis","250 000","eurot","."]
-/// ```
-fn merge_thousand_separator(tokens: Vec<(String, bool)>) -> Vec<(String, bool)> {
+/// A short lead (1 234 567), a zero group (250 000), or a nonbreaking
+/// separator signals grouping. Otherwise three-digit integers separated by
+/// ordinary spaces are ambiguous: keep each value independently reviewable.
+/// Tabs, newlines and repeated spaces delimit fields, never digit groups.
+fn merge_thousand_separator(sentence: &str, tokens: Vec<(String, bool)>) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::with_capacity(tokens.len());
-    let mut i = 0;
-    while i < tokens.len() {
-        let (form, is_pun) = &tokens[i];
-        if !*is_pun && is_all_digits(form) {
-            let first_len = form.chars().count();
-            if (1..=3).contains(&first_len) {
-                let mut end = i + 1;
-                while end < tokens.len() {
-                    let (next_form, next_is_pun) = &tokens[end];
-                    if *next_is_pun {
-                        break;
-                    }
-                    if !is_all_digits(next_form) {
-                        break;
-                    }
-                    if next_form.chars().count() != 3 {
-                        break;
-                    }
-                    end += 1;
-                }
-                if end > i + 1 {
-                    let parts: Vec<&str> = tokens[i..end].iter().map(|(f, _)| f.as_str()).collect();
-                    out.push((parts.join(" "), false));
-                    i = end;
-                    continue;
-                }
-            }
+    let mut rest = sentence;
+    let mut lead_digits = 0;
+    for (form, is_punct) in tokens {
+        // Tokenization only splits the source, so we can recover the exact
+        // intervening whitespace in one pass, including around punctuation.
+        let trimmed = rest.trim_start();
+        let gap = &rest[..rest.len() - trimmed.len()];
+        rest = trimmed.strip_prefix(&form).unwrap_or_default();
+
+        let digits = !is_punct && form.len() <= 3 && is_all_digits(&form);
+        let join = matches!(gap, "\u{a0}" | "\u{202f}")
+            || (gap == " " && (lead_digits < 3 || form == "000"));
+        if lead_digits > 0 && digits && form.len() == 3 && join {
+            let (number, _) = out.last_mut().unwrap();
+            number.push(' ');
+            number.push_str(&form);
+        } else {
+            lead_digits = if digits { form.len() } else { 0 };
+            out.push((form, is_punct));
         }
-        out.push((form.clone(), *is_pun));
-        i += 1;
     }
     out
 }
@@ -343,7 +327,7 @@ fn tokenize(sentence: &str) -> Vec<(String, bool)> {
     }
 
     // R3: merge adjacent digit groups that look like SI thousand notation.
-    merge_thousand_separator(tokens)
+    merge_thousand_separator(sentence, tokens)
 }
 
 /// Create a token from a form, marking punctuation with POS "PUNCT".
@@ -839,6 +823,24 @@ mod tests {
             "should not keep '65-aastane' as one token: {:?}",
             pairs
         );
+    }
+
+    #[test]
+    fn test_analyze_independent_three_digit_numbers() {
+        for lang in ["FI", "ET"] {
+            let result = analyze_text_internal(lang, "123 456 789 321").unwrap();
+            let tokens = &result.sentences[0].tokens;
+            assert_eq!(tokens.len(), 4);
+            for (tok, expected) in tokens.iter().zip(["123", "456", "789", "321"]) {
+                assert_eq!(tok.form, expected);
+                assert_eq!(tok.lemma, expected);
+                assert_eq!(tok.pos, "NUM");
+            }
+        }
+        assert_eq!(forms("123 456"), ["123", "456"]);
+        assert_eq!(forms("123\u{00a0}456"), ["123 456"]);
+        assert_eq!(forms("123\u{202f}456"), ["123 456"]);
+        assert_eq!(forms("250\t000"), ["250", "000"]);
     }
 
     #[test]

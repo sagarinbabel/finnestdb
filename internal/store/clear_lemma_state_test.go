@@ -10,7 +10,7 @@ import (
 
 // occurrenceFirstSurfacesSQL is the query ClearLemmaState ran before it was
 // told to start from decks. It is the reference for "same answer, less work".
-const occurrenceFirstSurfacesSQL = `SELECT DISTINCT lower(o.surface)
+const occurrenceFirstSurfacesSQL = `SELECT DISTINCT normalize_surface(o.surface)
 	   FROM occurrence o
 	   JOIN decks d ON d.id = o.deck_id
 	  WHERE (d.user_id = ?
@@ -20,7 +20,7 @@ const occurrenceFirstSurfacesSQL = `SELECT DISTINCT lower(o.surface)
 	    AND o.lemma = ?
 	    AND o.pos = ?
 	    AND o.surface <> ''
-	  ORDER BY lower(o.surface) ASC`
+	  ORDER BY normalize_surface(o.surface) ASC`
 
 func surfacesFrom(t *testing.T, db *DB, query string, userID int64, lang, lemma, pos string) []string {
 	t.Helper()

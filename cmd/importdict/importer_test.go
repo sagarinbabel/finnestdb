@@ -68,25 +68,25 @@ func TestNormalizePos(t *testing.T) {
 	}
 }
 
-// --- hasPossessiveTag tests ---
+// --- skipKaikkiForm tests ---
 
 func TestShouldSkipForm_Possessive(t *testing.T) {
 	tags := []string{"singular", "possessive", "first-person"}
-	if !hasPossessiveTag(tags) {
-		t.Error("expected hasPossessiveTag=true for tags containing 'possessive'")
+	if !skipKaikkiForm("talo", tags) {
+		t.Error("expected skipKaikkiForm=true for tags containing 'possessive'")
 	}
 }
 
 func TestShouldSkipForm_Regular(t *testing.T) {
 	tags := []string{"singular", "genitive"}
-	if hasPossessiveTag(tags) {
-		t.Error("expected hasPossessiveTag=false for tags without 'possessive'")
+	if skipKaikkiForm("talo", tags) {
+		t.Error("expected skipKaikkiForm=false for tags without 'possessive'")
 	}
 }
 
 func TestShouldSkipForm_EmptyTags(t *testing.T) {
-	if hasPossessiveTag(nil) {
-		t.Error("expected hasPossessiveTag=false for nil tags")
+	if skipKaikkiForm("talo", nil) {
+		t.Error("expected skipKaikkiForm=false for nil tags")
 	}
 }
 
@@ -931,5 +931,24 @@ func TestImportJSONL_StreamFailurePreservesExistingTranslations(t *testing.T) {
 	}
 	if text != "house" {
 		t.Errorf("surviving text: got %q, want %q (original)", text, "house")
+	}
+}
+
+// Kaikki interleaves table metadata and explanatory captions with real forms.
+// Even the "comitative" row can be instructions instead of a Finnish word.
+func TestImportJSONL_FinnishTableNotesAreNotForms(t *testing.T) {
+	db := newTestDB(t)
+	jsonl := `{"word":"talo","pos":"noun","lang_code":"fi","senses":[{"glosses":["house"]}],"forms":[{"form":"no-table-tags","tags":["table-tags"]},{"form":"fi-decl-valo","tags":["inflection-template"]},{"form":"1/valo","tags":["class"]},{"form":"no gradation","tags":["class"]},{"form":"See the possessive forms below.","tags":["comitative"]},{"form":"Regularly derivable colloquial forms (e.g. through omission of final consonants) are not listed.","tags":["colloquial"]},{"form":"taloineen","tags":["comitative"]}]}
+{"word":"disc jockey","pos":"noun","lang_code":"fi","forms":[{"form":"disc jockeyt","tags":["plural"]}]}
+{"word":"tammikuu","pos":"noun","lang_code":"fi","forms":[{"form":"tammik.","tags":["abbreviation"]}]}`
+	if _, _, err := importJSONLRaw(db, jsonl, "FI"); err != nil {
+		t.Fatal(err)
+	}
+	var forms string
+	if err := db.QueryRow(`SELECT group_concat(form, '|') FROM (SELECT form FROM forms WHERE lang = 'FI' ORDER BY form)`).Scan(&forms); err != nil {
+		t.Fatal(err)
+	}
+	if want := "disc jockey|disc jockeyt|talo|taloineen|tammik.|tammikuu"; forms != want {
+		t.Fatalf("learner forms = %q, want %q", forms, want)
 	}
 }

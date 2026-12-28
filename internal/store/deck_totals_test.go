@@ -23,7 +23,7 @@ const countedSuppressedOccurrence = `EXISTS (
 	         (ci.lemma <> '' AND ci.pos <> ''
 	          AND ci.lemma = o.lemma AND ci.pos = o.pos)
 	      OR (ci.lemma = '' AND ci.pos = ''
-	          AND ci.norm_surface = lower(o.surface))
+	          AND ci.norm_surface = normalize_surface(o.surface))
 	       )
 )`
 
@@ -48,7 +48,7 @@ const countedUserDeckStats = `
 	         ON ui.user_id = ?1 AND ui.lang = d.lang AND ui.lemma = o.lemma AND ui.pos = o.pos
 	  LEFT JOIN cards c
 	         ON c.user_id = ?1 AND c.lang = d.lang AND c.lemma = o.lemma AND c.pos = o.pos
-	        AND c.surface_norm = CASE WHEN o.surface <> '' THEN lower(o.surface) ELSE lower(o.lemma) END
+	        AND c.surface_norm = CASE WHEN o.surface <> '' THEN normalize_surface(o.surface) ELSE normalize_surface(o.lemma) END
 	        AND c.mwe_id IS NULL
 	  LEFT JOIN card_state cs ON cs.card_id = c.id
 	 WHERE d.user_id = ?1
@@ -102,6 +102,9 @@ func requireCountedDeckNumbers(t *testing.T, db *DB, when string) []DeckStats {
 			want = append(want, d)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		got, err := db.GetUserDeckStats(userID)
 		if err != nil {
 			t.Fatal(err)
@@ -162,8 +165,7 @@ func uncountedDecks(t *testing.T, db *DB) int {
 	return deckTotalsInt(t, db, `SELECT COUNT(*) FROM decks WHERE occurrence_count IS NULL`)
 }
 
-// Capitals matter: SQLite's lower() leaves these alone and Go's does not, and
-// the lists have always gone by SQLite's.
+// Include capitals outside SQLite's built-in ASCII lowercasing.
 var (
 	deckTotalsWords    = []string{"koira", "Äiti", "äiti", "Öljy", "Õun", "Ülo", "olla", "maa", "see", "", "a_b", "kuu"}
 	deckTotalsPOS      = []string{"NOUN", "VERB", "PROPN", ""}
@@ -220,7 +222,7 @@ func fillAwkwardDecks(t *testing.T, db *DB, r *rand.Rand) {
 		}
 		for i := r.Intn(40); i > 0; i-- {
 			var surface string
-			if err := db.db.QueryRow(`SELECT lower(?)`, pick(append(deckTotalsSurfaces, deckTotalsWords...))).Scan(&surface); err != nil {
+			if err := db.db.QueryRow(`SELECT normalize_surface(?)`, pick(append(deckTotalsSurfaces, deckTotalsWords...))).Scan(&surface); err != nil {
 				t.Fatal(err)
 			}
 			deckTotalsExec(t, db, `INSERT OR IGNORE INTO cards(user_id, lang, surface_norm, lemma, pos) VALUES (?, ?, ?, ?, ?)`,
@@ -229,7 +231,7 @@ func fillAwkwardDecks(t *testing.T, db *DB, r *rand.Rand) {
 	}
 	// Cards for words that are in a deck, as saving one makes, for any account.
 	deckTotalsExec(t, db, fmt.Sprintf(`INSERT OR IGNORE INTO cards(user_id, lang, surface_norm, lemma, pos)
-		SELECT 1 + (o.rowid + %d) %% %d, d.lang, CASE WHEN o.surface <> '' THEN lower(o.surface) ELSE lower(o.lemma) END, o.lemma, o.pos
+		SELECT 1 + (o.rowid + %d) %% %d, d.lang, CASE WHEN o.surface <> '' THEN normalize_surface(o.surface) ELSE normalize_surface(o.lemma) END, o.lemma, o.pos
 		  FROM occurrence o JOIN decks d ON d.id = o.deck_id WHERE (o.rowid + %d) %% 3 > 0`, r.Intn(users), users, r.Intn(3)))
 	// New, introduced, answered; due by date, due without a date, not due.
 	deckTotalsExec(t, db, `INSERT OR IGNORE INTO card_state(card_id) SELECT id FROM cards`)
@@ -248,7 +250,7 @@ func quarantineAwkwardWords(t *testing.T, db *DB, r *rand.Rand) {
 			// May leave one of the two empty, which hides nothing.
 			lemma, pos = deckTotalsWords[r.Intn(len(deckTotalsWords))], deckTotalsPOS[r.Intn(len(deckTotalsPOS))]
 		}
-		deckTotalsExec(t, db, `INSERT OR IGNORE INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES (?, lower(?), ?, ?, ?)`,
+		deckTotalsExec(t, db, `INSERT OR IGNORE INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES (?, normalize_surface(?), ?, ?, ?)`,
 			[]string{"FI", "ET"}[r.Intn(2)], surface, lemma, pos, statuses[r.Intn(len(statuses))])
 	}
 }
@@ -404,7 +406,7 @@ func decksReadFromTotals(t *testing.T, db *DB, userID int64) map[int64]bool {
 // not at all, or where that is not exact shows as a wrong number.
 func TestHiddenWordsComeOffTheTotals(t *testing.T) {
 	// A random word that is in a deck, and all the words of a random deck.
-	const words = `SELECT d.lang, lower(o.surface) AS surface, o.lemma, o.pos FROM occurrence o JOIN decks d ON d.id = o.deck_id`
+	const words = `SELECT d.lang, normalize_surface(o.surface) AS surface, o.lemma, o.pos FROM occurrence o JOIN decks d ON d.id = o.deck_id`
 	const word = `(` + words + ` ORDER BY o.rowid * ?1 % 1009 LIMIT 1)`
 	ways := []struct{ name, issues string }{ // lang, norm_surface, lemma, pos
 		{"word", `SELECT * FROM ` + word},

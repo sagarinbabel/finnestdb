@@ -46,6 +46,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -129,7 +130,7 @@ func main() {
 // etc. They're what the previous wordlist sourced from, so keeping
 // them preserves the existing FST table's headword coverage.
 func collectDictLemmas(db *sql.DB, lang string, out map[string]struct{}) (int, error) {
-	rows, err := db.Query(`SELECT DISTINCT lower(lemma) FROM forms WHERE lang = ?`, lang)
+	rows, err := db.Query(`SELECT DISTINCT lemma FROM forms WHERE lang = ?`, lang)
 	if err != nil {
 		return 0, fmt.Errorf("query lemmas: %w", err)
 	}
@@ -141,19 +142,20 @@ func collectDictLemmas(db *sql.DB, lang string, out map[string]struct{}) (int, e
 		if err := rows.Scan(&l); err != nil {
 			return n, fmt.Errorf("scan lemma: %w", err)
 		}
-		l = strings.TrimSpace(l)
+		l = strings.ToLower(strings.TrimSpace(l))
 		if l == "" {
 			continue
 		}
-		out[l] = struct{}{}
-		n++
+		if _, seen := out[l]; !seen {
+			out[l] = struct{}{}
+			n++
+		}
 	}
 	return n, rows.Err()
 }
 
 // nonFiniteSuffixGlobs is the set of Finnish suffix patterns that mark
-// a non-finite verb form. SQLite's `LIKE` is used with a leading `%`
-// so any compound preceding the suffix matches.
+// a non-finite verb form, including compounds preceding the suffix.
 //
 //   - MA-infinitive case forms (3rd infinitive): 5 cases × 2 vowel
 //     harmonies = 10 patterns. Covers learner-relevant constructions
@@ -192,10 +194,16 @@ func collectNonFiniteSurfaces(db *sql.DB, lang string, out map[string]struct{}) 
 	args := make([]any, 0, len(nonFiniteSuffixGlobs)+1)
 	args = append(args, lang)
 	for i, p := range nonFiniteSuffixGlobs {
-		parts[i] = "form LIKE ?"
-		args = append(args, p)
+		// LIKE folds only ASCII, so e.g. MÄÄN would miss the suffix mään.
+		var glob strings.Builder
+		glob.WriteByte('*')
+		for _, letter := range strings.TrimPrefix(p, "%") {
+			fmt.Fprintf(&glob, "[%c%c]", letter, unicode.ToUpper(letter))
+		}
+		parts[i] = "form GLOB ?"
+		args = append(args, glob.String())
 	}
-	q := `SELECT DISTINCT lower(form) FROM forms WHERE lang = ? AND (` +
+	q := `SELECT DISTINCT form FROM forms WHERE lang = ? AND (` +
 		strings.Join(parts, " OR ") + `)`
 
 	rows, err := db.Query(q, args...)
@@ -210,12 +218,14 @@ func collectNonFiniteSurfaces(db *sql.DB, lang string, out map[string]struct{}) 
 		if err := rows.Scan(&f); err != nil {
 			return n, fmt.Errorf("scan form: %w", err)
 		}
-		f = strings.TrimSpace(f)
+		f = strings.ToLower(strings.TrimSpace(f))
 		if f == "" {
 			continue
 		}
-		out[f] = struct{}{}
-		n++
+		if _, seen := out[f]; !seen {
+			out[f] = struct{}{}
+			n++
+		}
 	}
 	return n, rows.Err()
 }
@@ -226,7 +236,7 @@ func collectNonFiniteSurfaces(db *sql.DB, lang string, out map[string]struct{}) 
 // over-generating here is safe.
 func synthesizeAInfLong(db *sql.DB, lang string, out map[string]struct{}) (int, error) {
 	rows, err := db.Query(
-		`SELECT DISTINCT lower(lemma) FROM forms WHERE lang = ? AND pos = 'VERB'`,
+		`SELECT DISTINCT lemma FROM forms WHERE lang = ? AND pos = 'VERB'`,
 		lang,
 	)
 	if err != nil {
@@ -240,13 +250,16 @@ func synthesizeAInfLong(db *sql.DB, lang string, out map[string]struct{}) (int, 
 		if err := rows.Scan(&lemma); err != nil {
 			return n, fmt.Errorf("scan lemma: %w", err)
 		}
-		lemma = strings.TrimSpace(lemma)
+		lemma = strings.ToLower(strings.TrimSpace(lemma))
 		if lemma == "" {
 			continue
 		}
 		for _, sfx := range aInfLongSuffixes {
-			out[lemma+sfx] = struct{}{}
-			n++
+			surface := lemma + sfx
+			if _, seen := out[surface]; !seen {
+				out[surface] = struct{}{}
+				n++
+			}
 		}
 	}
 	return n, rows.Err()
