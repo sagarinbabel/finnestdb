@@ -104,6 +104,7 @@ func main() {
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
+		ConnContext:       api.SlowLineConnContext,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

@@ -297,6 +297,22 @@ JSON body, 1.5M-char textarea) the worst case stays far below the server's
 ~10 s, revisit the deferred background-job design in `TODO.md` before raising
 any input caps.
 
+For signed-in learners, file import, Inspect, saving or opening a deck and
+parser feedback renew the 15 s read and 30 s write deadlines for each 64 KiB
+of progress. The first response piece gets a fresh write deadline after the
+upload and processing. The transfer deadlines stop extending after 6 minutes.
+At most 3 requests per account and 16 in all get these extensions. Overflow
+requests, visitors and other routes keep the normal limits. Input size caps
+stay in force. A restart interrupts transfers.
+
+On Linux the Go server uses `TCP_NOTSENT_LOWAT` (16 KiB) on these connections
+to avoid waiting for a large send queue to drain between writes. It restores
+the previous value when the handler returns. Keep `api.SlowLineConnContext`
+on the server and give any response wrapper an `Unwrap` method for deadline
+control. The deadlines measure progress to the next hop, which is Caddy in
+the deployment above. Recheck a throttled upload and download through the
+proxy after network or proxy changes. See `internal/api/slow_line.go`.
+
 ### Concurrency load test
 
 `cmd/loadtest` models concurrent anonymous-parse / signed-in-parse /
