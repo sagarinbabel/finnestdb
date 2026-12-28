@@ -51,6 +51,25 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/parser/target/release
         run: go test ./internal/...
 
+      - name: Check slow book transfers directly and through Caddy
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.number == 330 }}
+        timeout-minutes: 9
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/parser/target/release
+        run: |
+          config="$RUNNER_TEMP/probe.Caddyfile"
+          {
+            printf '{\n admin off\n auto_https off\n}\n'
+            sed -e 's|^finne\.st {$|http://127.0.0.1:19882 {\n bind 127.0.0.1|' \
+                -e 's|reverse_proxy 127\.0\.0\.1:8080|reverse_proxy 127.0.0.1:19881|' deploy/Caddyfile
+          } > "$config"
+          grep -Fxq ' bind 127.0.0.1' "$config"
+          grep -Fq 'reverse_proxy 127.0.0.1:19881' "$config"
+          proxy=$(docker run --rm -d --network host -v "$config:/etc/caddy/Caddyfile:ro" caddy:2-alpine)
+          trap 'docker logs "$proxy"; docker stop "$proxy"' EXIT
+          timeout 15 bash -c 'until (: > /dev/tcp/127.0.0.1/19882) 2>/dev/null; do sleep 0.2; done'
+          go test -tags transferprobe ./internal/api -run '^TestProductionBookTransfers$' -v -count=1 -parallel 5 -timeout 7m
+
   # ── Lint ─────────────────────────────────────────────────────────────────
   # Static analysis only - no test execution. Fast feedback for obvious
   # mistakes. `go vet` for Go (skipping the cgo package which would need
