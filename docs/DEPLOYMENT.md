@@ -297,6 +297,8 @@ JSON body, 1.5M-char textarea) the worst case stays far below the server's
 ~10 s, revisit the deferred background-job design in `TODO.md` before raising
 any input caps.
 
+### Slow book transfers
+
 For signed-in learners, file import, Inspect, saving or opening a deck and
 parser feedback renew the 15 s read and 30 s write deadlines for each 64 KiB
 of progress. The first response piece gets a fresh write deadline after the
@@ -312,6 +314,36 @@ on the server and give any response wrapper an `Unwrap` method for deadline
 control. The deadlines measure progress to the next hop, which is Caddy in
 the deployment above. Recheck a throttled upload and download through the
 proxy after network or proxy changes. See `internal/api/slow_line.go`.
+
+To repeat the Linux check, build the parser and start Caddy locally with
+the following test configuration. The Go test opens its own temporary
+database and listens on the upstream port. Both ports must be free.
+
+```caddyfile
+{
+    admin off
+    auto_https off
+}
+http://127.0.0.1:19882 {
+    bind 127.0.0.1
+    encode gzip
+    request_body {
+        max_size 20MB
+    }
+    reverse_proxy 127.0.0.1:19881
+}
+```
+
+```bash
+export LD_LIBRARY_PATH="$PWD/parser/target/release:${LD_LIBRARY_PATH:-}"
+go test -tags transferprobe ./internal/api -run '^TestProductionBookTransfers$' -v -count=1 -parallel 5 -timeout 7m
+```
+
+The check paces a signed-in Inspect request at 400 kbit/s in both directions.
+It compares the complete synthetic 8 MiB result directly and through gzip,
+checks that the parser slot is free during download and checks direct stall
+cutoffs and recovery. A book too large to transfer in six minutes can still
+fail. The proxy may buffer a response after Go returns.
 
 ### Concurrency load test
 
@@ -363,6 +395,14 @@ Parser-health dashboards (cache hit rates, unknown-lemma counters) are
 tracked separately in TODO.md "Observability" and are not launch-gating.
 
 ## Deploying an update
+
+Deploy the web assets and server together. After a login, check that
+`session_token` remains HttpOnly. The independent `history_view` cookie is
+readable by the page so other tabs can drop cached History. It cannot
+authenticate a request. Preserve the `X-History-Owner` header on History
+requests. The server checks it against the authenticated learner before
+listing or deleting retained texts. A mismatch returns HTTP 409. No database
+migration is required for History previews or slow transfers.
 
 Before replacing any files, retain the previous server, parser library, web
 assets, backup script and word tables. Check WAL mode on the actual target

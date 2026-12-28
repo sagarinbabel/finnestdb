@@ -464,6 +464,13 @@ Same UX as the anonymous landing, **plus**:
   the same derivation when the save modal's title field is left blank. The
   `[ ... ]` menu (`Open results`, `Add to existing deck`) and inline rename for
   parse sessions remain future work.
+- **Returning to History** shows the last nonempty list immediately when
+  the browser still has the same login marker. Older sessions without a marker
+  wait for a fresh list. A failed refresh leaves any same-login preview
+  read-only. Sign-out, a different login or an authorization failure clears it.
+  Delete and Delete all wait for a successful refresh. The single-text
+  confirmation names the text. If another tab changes accounts, reload the
+  page to see the new learner's History. Neither action deletes linked decks.
 - A persistent **privacy chip** under the textarea: _"Not saved until
   deck/feedback. [Details]"_ - `Details` opens the parse-history/deletion page
   once that page exists.
@@ -882,8 +889,6 @@ yet in the codebase:
   and AnkiConnect import/sync from local Anki desktop.
 - Google OAuth.
 - "Add to existing deck" path on the results page.
-- Parse-history UI with bulk delete for source context retained by saved decks
-  and parser feedback.
 - Correction flow: flag-only path; ✎-icon entry point.
 - Cold-start "top 1000" milestone presentation and individual test-out flow
   (the official starter deck itself shipped 2026-07-02).

@@ -10,6 +10,17 @@ introduced or modified so the docs index stays navigable.
 records why we chose to change it that way. Where the same event appears
 in both files, both entries cross-link.
 
+## 2026-12-28 - History previews and slow book transfers
+
+The [History flow](USER_FLOWS.md#5-parse-signed-in) now describes when
+a returning learner can see a preview and when deletion becomes available
+([#325](https://github.com/sagarinbabel/finnestdb/pull/325)). The deployment
+guide covers the [login marker and account check](DEPLOYMENT.md#deploying-an-update)
+and the [slow-transfer limits and repeatable Linux test](DEPLOYMENT.md#slow-book-transfers)
+for [#330](https://github.com/sagarinbabel/finnestdb/pull/330). The
+[launch ledger](../TODO.md#alpha-launch-issue-ledger) keeps separate
+sign-out and data integrity findings open. This release is for local use.
+
 ## 2026-12-27 - Performance release and public-alpha holds
 
 The [deployment runbook](DEPLOYMENT.md#deploying-an-update) covers binary
