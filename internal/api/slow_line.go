@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -42,6 +44,17 @@ func newSlowLines() *slowLines {
 	return &slowLines{held: map[int64]int{}, most: slowLineMost}
 }
 
+type slowLineConnKey struct{}
+
+// SlowLineConnContext makes the server's plain TCP connection available to
+// the handler. Only an admitted book transfer changes its send queue.
+func SlowLineConnContext(ctx context.Context, conn net.Conn) context.Context {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		return context.WithValue(ctx, slowLineConnKey{}, tcp)
+	}
+	return ctx
+}
+
 // allow must be called before the body is read. The handler uses the returned
 // writer from then on and calls done when it returns.
 func (s *slowLines) allow(w http.ResponseWriter, r *http.Request, auth *AuthContext) (_ http.ResponseWriter, done func()) {
@@ -50,13 +63,17 @@ func (s *slowLines) allow(w http.ResponseWriter, r *http.Request, auth *AuthCont
 		return w, func() {}
 	}
 	end := time.Now().Add(s.most)
+	restore := limitSlowLineQueue(r.Context())
 	control := http.NewResponseController(w)
 	r.Body = &slowLineBody{ReadCloser: r.Body, more: func() {
 		_ = control.SetReadDeadline(earlier(time.Now().Add(server.ReadTimeout), end))
 	}}
-	return slowLineWriter{ResponseWriter: w, more: func() {
-		_ = control.SetWriteDeadline(earlier(time.Now().Add(server.WriteTimeout), end))
-	}}, func() { s.giveBack(auth.UserID) }
+	return &slowLineWriter{ResponseWriter: w, more: func() {
+			_ = control.SetWriteDeadline(earlier(time.Now().Add(server.WriteTimeout), end))
+		}}, func() {
+			restore()
+			s.giveBack(auth.UserID)
+		}
 }
 
 func (s *slowLines) take(userID int64) bool {
@@ -100,7 +117,7 @@ func (b *slowLineBody) Read(p []byte) (int, error) {
 	// connection for the client leaving, and a read limit that runs out would
 	// look like that and cancel the request.
 	if err == nil && b.got >= slowLinePiece {
-		b.got = 0
+		b.got %= slowLinePiece
 		b.more()
 	}
 	return n, err
@@ -110,18 +127,27 @@ func (b *slowLineBody) Read(p []byte) (int, error) {
 type slowLineWriter struct {
 	http.ResponseWriter
 	more func()
+	used int
 }
 
-func (w slowLineWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *slowLineWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func (w slowLineWriter) Write(b []byte) (int, error) {
+func (w *slowLineWriter) Write(b []byte) (int, error) {
 	sent := 0
-	for {
-		w.more()
-		n, err := w.ResponseWriter.Write(b[sent:min(len(b), sent+slowLinePiece)])
+	for sent < len(b) {
+		if w.used == 0 {
+			w.more()
+		}
+		piece := b[sent:min(len(b), sent+slowLinePiece-w.used)]
+		n, err := w.ResponseWriter.Write(piece)
+		w.used = (w.used + n) % slowLinePiece
 		sent += n
-		if err != nil || sent >= len(b) {
+		if err != nil {
 			return sent, err
 		}
+		if n != len(piece) {
+			return sent, io.ErrShortWrite
+		}
 	}
+	return sent, nil
 }

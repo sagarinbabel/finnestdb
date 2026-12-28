@@ -149,6 +149,34 @@ func TestSlowLinePlacesRunOut(t *testing.T) {
 	}
 }
 
+// A syscall or JSON encoder may split a piece at any byte. Give a learner
+// credit for every completed piece, but never renew just for a small write.
+func TestSlowLineProgressAcrossCalls(t *testing.T) {
+	server := &http.Server{ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second}
+	req := httptest.NewRequest(http.MethodPost, "/api/parse", strings.NewReader(strings.Repeat("x", 3*slowLinePiece)))
+	req = req.WithContext(context.WithValue(req.Context(), http.ServerContextKey, server))
+	rec := &limitRecorder{ResponseRecorder: httptest.NewRecorder()}
+	w, done := newSlowLines().allow(rec, req, &AuthContext{UserID: 1})
+	defer done()
+	buf := make([]byte, 3*slowLinePiece/4)
+	for i := 0; i < 3; i++ {
+		if _, err := io.ReadFull(req.Body, buf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(rec.reads) != 2 {
+		t.Errorf("two complete pieces received across reads, got %d deadline changes", len(rec.reads))
+	}
+	for _, size := range []int{1, 1, slowLinePiece - 2, 1} {
+		if _, err := w.Write(make([]byte, size)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(rec.writes) != 2 {
+		t.Errorf("one full piece and one byte sent, want two deadlines, got %d", len(rec.writes))
+	}
+}
+
 const testLimit = 500 * time.Millisecond
 
 // slowLineServer is a real server with short limits. ended gets the time each
@@ -163,6 +191,7 @@ func slowLineServer(t *testing.T, api *API, mux http.Handler) (addr string, ende
 	}))
 	srv.Config.ReadTimeout = testLimit
 	srv.Config.WriteTimeout = testLimit
+	srv.Config.ConnContext = SlowLineConnContext
 	srv.Config.IdleTimeout = time.Minute
 	srv.Start()
 	t.Cleanup(srv.Close)
