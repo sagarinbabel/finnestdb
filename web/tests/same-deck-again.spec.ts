@@ -307,14 +307,15 @@ test('a restored page hides the old deck before Back can expose it after another
   expect(server.asked).toHaveLength(1);
 });
 
-test('a sign-out in another tab clears the open deck even before a new request', async ({ page, context }) => {
+test('a sign-out in another tab clears the open deck even before a new request', async ({ page, context, baseURL }) => {
   const server = new Server();
   await server.start(page);
-  await page.goto('/');
-  await page.evaluate(() => { document.cookie = 'history_view=first; path=/'; });
-  await page.reload();
-  await go(page, '/decks/7');
+  // Start signed in. Reloading and changing the hash while the first
+  // account check runs can load the deck twice before the second tab opens.
+  await context.addCookies([{ name: 'history_view', value: 'first', url: baseURL! }]);
+  await page.goto('/#/decks/7');
   await shows(page, ['kissa', 'koira']);
+  expect(server.asked).toHaveLength(1);
   const other = await context.newPage();
   await server.start(other);
   await other.goto('/#/languages');
