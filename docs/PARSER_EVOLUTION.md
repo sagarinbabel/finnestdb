@@ -64,6 +64,23 @@ committed run.
 
 ## Entries
 
+### 2026-12-28a - Numeric lists and Finnish import filtering
+
+[Parser and data changes](https://github.com/sagarinbabel/finnestdb/pull/339)
+keep ordinary three-digit readings such as `123 456 789` separate. Short
+leading groups (`1 234 567`), round thousands (`250 000`) and explicit
+nonbreaking spaces still group numbers. For an ambiguous value such as
+123456 intended as one number, use unbroken digits or a nonbreaking space.
+A regression fixture repeats the three readings 500 times and checks for
+1,500 tokens, three distinct entries and sentence splitting in both modes.
+
+The unchanged dictionary yielded the same basic and custom comparisons and
+non-timing statistics as the December 27 run across 14 datasets and 10,827
+cases. This checks existing coverage. It does not measure a rebuilt dictionary
+or compare external analyzers. A separate fresh import of 900 Finnish entries
+produced 78,864 forms without the sampled table captions. Existing dictionaries
+are left intact. Repeat the evaluation after any full reimport.
+
 ### 2026-05-15b - FI candidate-inclusion gap closed: FST-merged ambiguity candidate set
 
 **Parser stamp**: `2026.05.15b`

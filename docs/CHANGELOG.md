@@ -10,6 +10,21 @@ introduced or modified so the docs index stays navigable.
 records why we chose to change it that way. Where the same event appears
 in both files, both entries cross-link.
 
+## 2026-12-28 - Shared browsers, retries and learner data
+
+The [launch ledger](../TODO.md#alpha-launch-issue-ledger) records the local
+resolution of 13 December reports in [#337](https://github.com/sagarinbabel/finnestdb/pull/337),
+[#338](https://github.com/sagarinbabel/finnestdb/pull/338),
+[#339](https://github.com/sagarinbabel/finnestdb/pull/339) and
+[#340](https://github.com/sagarinbabel/finnestdb/pull/340).
+[User flows](USER_FLOWS.md) explain retrying a lost reply, deleting accepted
+feedback sources, account changes, Anki selection and daily limits.
+The [runbook](DEPLOYMENT.md#learner-data-upgrade) describes stored receipts,
+the Unicode key upgrade, retained histories and rollback.
+[Parser evolution](PARSER_EVOLUTION.md#2026-12-28a---numeric-lists-and-finnish-import-filtering)
+records the number-grouping rule and evaluation limits. Public launch remains
+a separate decision.
+
 ## 2026-12-28 - History previews and slow book transfers
 
 The [History flow](USER_FLOWS.md#5-parse-signed-in) now describes when

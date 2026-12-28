@@ -404,6 +404,9 @@ requests. The server checks it against the authenticated learner before
 listing or deleting retained texts. A mismatch returns HTTP 409. No database
 migration is required for History previews or slow transfers.
 
+For the December learner-data fixes, also follow the
+[upgrade steps](#learner-data-upgrade) before replacing the running instance.
+
 Before replacing any files, retain the previous server, parser library, web
 assets, backup script and word tables. Check WAL mode on the actual target
 and take a verified backup before the first start. Stage both language tables
@@ -456,6 +459,39 @@ together if a check fails. The older server can ignore the added columns and
 indexes. Restart and repeat the checks. Restoring a database can discard
 newer learner changes. Reserve that step for a confirmed data recovery need
 and preserve the current database first.
+
+### Learner data upgrade
+
+1. Stop writes and take a verified SQLite online backup. Keep the matching
+   previous binary, parser, word tables and web assets. Rehearse on a
+   restored copy. Build the Rust library before the server. Serve the
+   matching web bundle over HTTPS or loopback for browser action keys.
+2. On startup the server creates `write_receipts` and normalizes legacy
+   card surfaces once. Non-conflicting rows keep the same card IDs. When
+   two keys would collide the server keeps both histories and logs a warning.
+   Inspect those pairs before deciding how to reconcile progress. Compare
+   card and review rows with the backup and run `make db-invariants`.
+3. Preserve `Idempotency-Key` and `X-Learner-ID` on deck creation and
+   review answers. A receipt contains a user, action, key, fingerprint and
+   result ID. Deck deletion removes its fingerprint and keeps a spent key
+   so a delayed retry cannot recreate it. Account deletion removes receipts.
+   Unkeyed clients do not receive retry protection. A changed payload,
+   deleted deck or mismatched learner returns 409. Refresh before continuing.
+4. Test with disposable learners in both languages. Drop the reply after a
+   successful save and rating. Retry and confirm one deck, one History entry
+   and one rating. Check Back after sign-out in another tab, unchecked
+   Anki children, zero new cards with a due review, both correction undo
+   orders and single and bulk History deletion after acceptance.
+5. If an old undo record is incomplete or refers to itself, the server
+   refuses to guess and returns 409. Reconcile it against a known backup.
+   Historical reports from before snapshots use the existing owner check.
+   New Finnish imports filter dictionary captions. No bulk deletion or
+   reimport runs during this upgrade.
+
+For rollback, stop writes and preserve the failed database for comparison.
+Restore the previous complete build and verified backup together. Reconcile
+any intervening learner writes before reopening. Do not copy a live SQLite
+file without its outstanding WAL changes.
 
 ## Seeding the cold-start starter decks
 

@@ -471,11 +471,21 @@ Same UX as the anonymous landing, **plus**:
   Delete and Delete all wait for a successful refresh. The single-text
   confirmation names the text. If another tab changes accounts, reload the
   page to see the new learner's History. Neither action deletes linked decks.
+- Deleting a text or clearing History also works after a reviewer accepts
+  a correction. The source and its report disappear. The accepted dictionary
+  change can remain in use. Deleting a source does not delete a saved deck
+  containing that text. Delete the deck separately to remove that copy.
 - A persistent **privacy chip** under the textarea: _"Not saved until
   deck/feedback. [Details]"_ - `Details` opens the parse-history/deletion page
   once that page exists.
 
 ### 6. Results (signed-in) → Save / Add-to-existing
+
+If the reply to **Save as deck** is lost, retry the same selection and title
+in the same tab. The app returns the deck already saved, including after a
+reload if the browser kept the pending key. A change to the request or a new
+save after confirmation starts a separate action. This applies to creating
+a deck. Adding to an existing deck uses a different operation.
 
 Same table; the deltas are below the table:
 
@@ -595,6 +605,12 @@ Current deck counts and comprehension projections exclude quarantined content,
 so the numbers match what the learner can actually study.
 
 ### 9. Review
+
+A daily limit of **zero new cards** keeps due reviews available while
+pausing introductions. The default without a setting is 20. If a rating
+loses its reply, retry on the restored card. The same answer counts once.
+A conflicting rating prompts a refresh of the queue. A later presentation
+of the word is a new review.
 
 Largely as today (`web/index.html` lines 331–376). Upgrades worth
 calling out for the consumer alpha:
@@ -727,6 +743,16 @@ losing today.
   the table sort).
 
 ## Privacy posture (visible UX)
+
+Signing out clears the vocabulary list and deck content. Replies from the
+old session cannot refill the next learner's list. A signed-in page restored
+from the browser's Back cache reloads before displaying private work. Save
+drafts first because navigation can discard unsent edits.
+
+A rapid double click removes only the chosen known word. In Anki, selecting
+a parent and clearing a child keeps the parent's own notes and the other
+branches. Explicitly selecting a grandchild adds that branch back. The
+same selection applies on quick sync.
 
 The dictation emphasized privacy. This is what we should put in front
 of the user, in priority order:
