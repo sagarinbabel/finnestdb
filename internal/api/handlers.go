@@ -443,12 +443,26 @@ func (a *API) issueSession(w http.ResponseWriter, userID int64) error {
 	if err != nil {
 		return err
 	}
+	// Independent, non-secret change marker. Other tabs can invalidate a
+	// History preview without ever learning the HttpOnly session token.
+	view, err := auth.NewSessionToken()
+	if err != nil {
+		return err
+	}
 	expiresAt := time.Now().UTC().Add(sessionLifetime)
 	if err := a.store.CreateSession(userID, auth.HashToken(token), expiresAt); err != nil {
 		return err
 	}
-	http.SetCookie(w, sessionCookie(token, int(sessionLifetime.Seconds())))
+	setSessionCookies(w, token, view, int(sessionLifetime.Seconds()))
 	return nil
+}
+
+func setSessionCookies(w http.ResponseWriter, token, view string, maxAge int) {
+	http.SetCookie(w, sessionCookie(token, maxAge))
+	marker := sessionCookie(view, maxAge)
+	marker.Name = "history_view"
+	marker.HttpOnly = false
+	http.SetCookie(w, marker)
 }
 
 func sessionCookie(value string, maxAge int) *http.Cookie {
@@ -728,7 +742,7 @@ func (a *API) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
 		_ = a.store.RevokeSessionByTokenHash(auth.HashToken(cookie.Value))
 	}
-	http.SetCookie(w, sessionCookie("", -1))
+	setSessionCookies(w, "", "", -1)
 
 	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})
 }
@@ -763,7 +777,7 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Database error", http.StatusInternalServerError)
 			return
 		}
-		http.SetCookie(w, sessionCookie("", -1))
+		setSessionCookies(w, "", "", -1)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 		return
 	}
@@ -2798,7 +2812,21 @@ func (a *API) HandleParseSessions(w http.ResponseWriter, r *http.Request) {
 	a.requireAuth(a.handleParseSessions).ServeHTTP(w, r)
 }
 
+// The tab's expected owner is a precondition, never authorization. If a
+// different learner signed in while the confirmation was open, even a bulk
+// delete must still refer to the displayed account. Older clients omit it.
+func historyOwnerMatches(w http.ResponseWriter, r *http.Request, auth *AuthContext) bool {
+	if owner := r.Header.Get("X-History-Owner"); owner != "" && owner != strconv.FormatInt(auth.UserID, 10) {
+		http.Error(w, "Sign-in changed. Reload the page to see your history.", http.StatusConflict)
+		return false
+	}
+	return true
+}
+
 func (a *API) handleParseSessions(w http.ResponseWriter, r *http.Request, auth *AuthContext) {
+	if !historyOwnerMatches(w, r, auth) {
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		sessions, err := a.store.ListUserParseSessions(auth.UserID)
@@ -2824,6 +2852,9 @@ func (a *API) HandleParseSessionByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handleParseSessionByID(w http.ResponseWriter, r *http.Request, auth *AuthContext) {
+	if !historyOwnerMatches(w, r, auth) {
+		return
+	}
 	if r.Method != http.MethodDelete {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
