@@ -623,7 +623,10 @@ function missingCountsText() {
     return recounting ? 'Loading…' : "Couldn't load this. Reload the page to try again.";
 }
 function applyMeResponse(data) {
-    state.user = data.authenticated ? (data.user || null) : null;
+    const user = data.authenticated ? (data.user || null) : null;
+    if (user?.id !== state.user?.id)
+        forgetParseSessions();
+    state.user = user;
     state.dashboard = data.dashboard || null;
     state.decks = data.dashboard?.decks || [];
     state.role = computeRole(state.user);
@@ -1034,8 +1037,7 @@ function resetClientSessionState() {
     state.currentReviewCard = null;
     lastDeck = null;
     state.reviewDeckFilter = '';
-    state.parseSessions = [];
-    state.parseSessionsLoaded = false;
+    forgetParseSessions();
     try {
         sessionStorage.removeItem(LAST_PARSE_KEY);
     }
@@ -1766,9 +1768,11 @@ function renderHistoryPage() {
             deleteAll.disabled = true;
         return;
     }
+    // A newer list is on its way and may move the rows: no deleting until it is in.
+    const waiting = parseSessionsShown < parseSessionsAsked;
     const sessions = state.parseSessions;
     if (deleteAll)
-        deleteAll.disabled = sessions.length === 0;
+        deleteAll.disabled = waiting || sessions.length === 0;
     empty.classList.toggle('hidden', sessions.length > 0);
     if (sessions.length === 0) {
         list.innerHTML = '';
@@ -1790,35 +1794,57 @@ function renderHistoryPage() {
                 <p class="history-row-preview">${title}</p>
                 <p class="history-row-counts">${item.total_tokens.toLocaleString()} tokens · ${item.unique_words.toLocaleString()} unique words · ${deckPart} · ${feedbackPart}</p>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" data-delete-parse-session="${item.id}">Delete</button>
+            <button type="button" class="btn btn-outline btn-sm" data-delete-parse-session="${item.id}"${waiting ? ' disabled' : ''}>Delete</button>
         </article>`;
     }).join('');
 }
-async function loadParseSessions() {
+// The list stays on the page while a newer one is fetched, so replies can arrive
+// late: after a newer reply, a delete, or a change of learner.
+let parseSessionsAsked = 0; // requests started
+let parseSessionsShown = 0; // newest request answered; replies to older ones are dropped
+function dropLateParseSessions() {
+    parseSessionsShown = ++parseSessionsAsked;
+}
+function forgetParseSessions() {
+    dropLateParseSessions();
+    state.parseSessions = [];
     state.parseSessionsLoaded = false;
+}
+async function loadParseSessions() {
+    const asked = ++parseSessionsAsked;
+    // "No parse sessions" may be out of date by now: only a list is worth keeping.
+    if (state.parseSessions.length === 0)
+        state.parseSessionsLoaded = false;
     renderHistoryPage();
+    let failure = '';
     try {
         const resp = await fetch('/api/parse/sessions', { credentials: 'same-origin' });
+        if (resp.status === 401 && asked >= parseSessionsShown)
+            state.parseSessions = []; // the session ended
         if (!resp.ok)
             throw new Error(await resp.text() || 'Failed to load parse history');
         const data = await resp.json();
+        if (asked < parseSessionsShown)
+            return;
         state.parseSessions = data.sessions || [];
-        state.parseSessionsLoaded = true;
-        renderHistoryPage();
     }
     catch (err) {
-        state.parseSessionsLoaded = true;
-        state.parseSessions = [];
-        renderHistoryPage();
-        showToast(err.message || 'Failed to load parse history.', 'error');
+        if (asked < parseSessionsShown)
+            return;
+        failure = err.message || 'Failed to load parse history.';
     }
+    parseSessionsShown = asked;
+    state.parseSessionsLoaded = true;
+    renderHistoryPage();
+    if (failure)
+        showToast(failure, 'error');
 }
 async function deleteParseSession(id) {
     const item = state.parseSessions.find(s => s.id === id);
     const confirmed = await showConfirm({
         title: 'Delete parse session?',
         message: item
-            ? `Delete this retained ${languageName(item.lang)} parse? Linked decks stay, but feedback tied to this parse is removed.`
+            ? `Delete this retained ${languageName(item.lang)} parse${item.title ? `, “${item.title}”` : ''}? Linked decks stay, but feedback tied to this parse is removed.`
             : 'Delete this retained parse? Linked decks stay, but feedback tied to this parse is removed.',
         confirmLabel: 'Delete',
         danger: true,
@@ -1833,6 +1859,8 @@ async function deleteParseSession(id) {
         if (!resp.ok)
             throw new Error(await resp.text() || 'Delete failed');
         showToast('Parse session deleted.', 'success');
+        dropLateParseSessions();
+        state.parseSessions = state.parseSessions.filter(s => s.id !== id);
         await loadParseSessions();
     }
     catch (err) {
@@ -1861,6 +1889,7 @@ async function deleteAllParseSessions() {
         if (!resp.ok)
             throw new Error(await resp.text() || 'Delete failed');
         showToast('Parse history deleted.', 'success');
+        forgetParseSessions();
         await loadParseSessions();
     }
     catch (err) {
