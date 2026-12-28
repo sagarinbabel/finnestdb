@@ -205,14 +205,22 @@ type slowClient struct {
 	cookies []*http.Cookie
 }
 
+const slowClientReadBuffer = 16 << 10
+
+var slowClientDialer net.Dialer // Linux sets the buffer before connect in slow_line_linux_test.go.
+
 func newSlowClient(t *testing.T, addr string, cookies []*http.Cookie) *slowClient {
 	t.Helper()
-	conn, err := net.Dial("tcp", addr)
+	conn, err := slowClientDialer.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	_ = conn.(*net.TCPConn).SetReadBuffer(16 << 10)
+	if slowClientDialer.Control == nil {
+		if err := conn.(*net.TCPConn).SetReadBuffer(slowClientReadBuffer); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return &slowClient{conn, t, bufio.NewReader(conn), cookies}
 }
 

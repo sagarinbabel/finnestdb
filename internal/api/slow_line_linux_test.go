@@ -5,11 +5,28 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"syscall"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
+
+func init() {
+	// Linux loopback can negotiate a receive window larger than the test
+	// buffer. Shrinking it after connect can stall a reader in zero-window
+	// probes even when it drains every byte. Advertise the same 16 KiB
+	// buffer from the handshake so only the test's pauses slow the reader.
+	slowClientDialer.Control = func(_, _ string, raw syscall.RawConn) error {
+		var sockErr error
+		if err := raw.Control(func(fd uintptr) {
+			sockErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUF, slowClientReadBuffer)
+		}); err != nil {
+			return err
+		}
+		return sockErr
+	}
+}
 
 // A later request on the same connection may be a visitor or a non-book
 // route. Neither should inherit the book transfer's queue setting.
