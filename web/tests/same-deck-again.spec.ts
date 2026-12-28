@@ -205,3 +205,152 @@ for (const fail of [500, 'no network'] as const) {
     expect(server.replies.at(-1)).toBe(304);
   });
 }
+
+const wordsOf = (...lemmas: string[]) => ({
+  known_words: lemmas.map(lemma => ({ lang: 'FI', pos: 'NOUN', lemma })),
+});
+
+test('sign-out clears vocabulary and a late list cannot overwrite the next learner’s words', async ({ page }) => {
+  const server = new Server();
+  await server.start(page);
+  const held: Route[] = [];
+  let hold = false;
+  await page.route('**/api/known-words**', route => {
+    if (hold) { held.push(route); return; }
+    return json(route, wordsOf('salaisuus'));
+  });
+  const list = page.locator('#known-words-list');
+  const input = page.locator('#known-words-input');
+  await page.goto('/#/vocab');
+  await expect(list).toContainText('salaisuus');
+  await input.fill('private draft');
+  await leave(page);
+  hold = true;
+  await go(page, '/vocab');
+  await expect.poll(() => held.length).toBe(1);
+  await signOut(page);
+  await signIn(page, bob.email);
+  await go(page, '/vocab');
+  await expect.poll(() => held.length).toBe(2);
+  await expect(list).toBeEmpty();
+  await expect(input).toHaveValue('');
+  await expect(page.locator('#known-words-summary')).toBeEmpty();
+  await json(held[1], wordsOf('kirja'));
+  await expect(list).toContainText('kirja');
+  const finished = page.waitForEvent('requestfinished', req => req.url().includes('/api/known-words'));
+  await json(held[0], wordsOf('salaisuus'));
+  await finished;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(list).toContainText('kirja');
+  await expect(list).not.toContainText('salaisuus');
+});
+
+test('a second click where a word was removed must spare the word that moved under the pointer', async ({ page }) => {
+  const server = new Server();
+  await server.start(page);
+  const removed: string[] = [];
+  await page.route('**/api/known-words**', route => {
+    if (route.request().method() === 'DELETE') {
+      removed.push(new URL(route.request().url()).searchParams.get('lemma')!);
+      return json(route, {});
+    }
+    return json(route, wordsOf('kissa', 'koira'));
+  });
+  await page.goto('/#/vocab');
+  const first = page.getByRole('button', { name: 'Remove kissa' });
+  const next = page.getByRole('button', { name: 'Remove koira' });
+  await first.click();
+  await expect(first).toHaveCount(0);
+  await next.click();
+  // Wait past the stray-click interval. A deliberate removal must still work.
+  await page.waitForTimeout(500);
+  expect(removed).toEqual(['kissa']);
+  await next.click();
+  await expect(next).toHaveCount(0);
+  expect(removed).toEqual(['kissa', 'koira']);
+});
+
+test('a deck arriving after a different sign-in cannot take over the screen', async ({ page }) => {
+  const server = new Server();
+  await server.start(page);
+  let release = () => {};
+  server.hold = new Promise(done => { release = done; });
+  await page.goto('/#/decks/7');
+  await expect.poll(() => server.asked.length).toBe(1);
+  await signOut(page);
+  await signIn(page, bob.email);
+  const finished = page.waitForEvent('requestfinished', req => req.url().endsWith('/api/decks/7'));
+  release();
+  await finished;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('#word-table-body')).toBeEmpty();
+  await expect(page.locator('#results-title')).not.toContainText('Deck 7');
+  await expect(page.locator('#dashboard-page')).toHaveClass(/active/);
+});
+
+test('a restored page hides the old deck before Back can expose it after another tab signs out', async ({ page, context }) => {
+  const server = new Server();
+  await server.start(page);
+  await page.goto('/#/decks/7');
+  await shows(page, ['kissa', 'koira']);
+  // Playwright disables the back/forward cache by default. Check what is
+  // visible at freeze and restore even on browsers that never cache the page.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect(page.locator('#word-table-body')).toBeHidden();
+  const other = await context.newPage();
+  await server.start(other);
+  await other.goto('/#/languages');
+  await signOut(other);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(page.locator('#word-table-body')).toBeEmpty();
+  await expect(page.locator('#signin-page')).toBeVisible();
+  expect(server.asked).toHaveLength(1);
+});
+
+test('a sign-out in another tab clears the open deck even before a new request', async ({ page, context }) => {
+  const server = new Server();
+  await server.start(page);
+  await page.goto('/');
+  await page.evaluate(() => { document.cookie = 'history_view=first; path=/'; });
+  await page.reload();
+  await go(page, '/decks/7');
+  await shows(page, ['kissa', 'koira']);
+  const other = await context.newPage();
+  await server.start(other);
+  await other.goto('/#/languages');
+  await signOut(other);
+  await other.evaluate(() => { document.cookie = 'history_view=; max-age=0; path=/'; });
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#word-table-body')).toBeEmpty();
+  await expect(page.locator('#results-title')).toBeEmpty();
+  expect(server.asked).toHaveLength(1);
+});
+
+test('switching logins clears a pending import and loads only the new account’s words', async ({ page }) => {
+  const server = new Server();
+  await server.start(page);
+  const imports: Route[] = [];
+  await page.route('**/api/known-words**', route => {
+    if (route.request().method() === 'POST') { imports.push(route); return; }
+    return json(route, wordsOf(server.user === alice ? 'salaisuus' : 'kirja'));
+  });
+  const list = page.locator('#known-words-list');
+  await page.goto('/#/vocab');
+  await expect(list).toContainText('salaisuus');
+  await page.locator('#known-words-input').fill('private');
+  await page.locator('#known-words-submit').click();
+  await expect.poll(() => imports.length).toBe(1);
+  server.user = bob;
+  await page.evaluate(() => {
+    document.cookie = 'history_view=second; path=/';
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.locator('#nav-user-email')).toHaveText(bob.email);
+  await expect(list).toContainText('kirja');
+  await json(imports[0], { imported: [], unresolved: ['private'] });
+  await expect(page.locator('#known-words-submit')).toBeEnabled();
+  await expect(page.locator('#known-words-input')).toHaveValue('');
+  await expect(page.locator('#known-words-unresolved')).toBeEmpty();
+  await expect(list).not.toContainText('salaisuus');
+});

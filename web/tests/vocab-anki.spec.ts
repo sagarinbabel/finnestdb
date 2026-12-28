@@ -2567,10 +2567,13 @@ function nestedAnkiMocks(decks: string[], notes: NestedNote[]): AnkiMocks {
     deckNames: () => decks,
     findNotes: (params) => {
       const query = String(params.query || '');
-      const deck = (query.match(/^deck:"(.*)"/)?.[1] ?? '').toLowerCase();
+      const [include, ...exclude] = query.toLowerCase().split(' -deck:');
+      const deck = include.match(/^deck:"(.*)"/)?.[1] ?? '';
+      const omitted = exclude.map(term => term.match(/^"(.*)"/)![1]);
       const name = deck === 'current' ? 'default' : deck;
       return notes
         .filter(n => deck !== 'filtered' && `${n.deck}::`.toLowerCase().startsWith(`${name}::`))
+        .filter(n => !omitted.some(name => `${n.deck}::`.toLowerCase().startsWith(`${name}::`)))
         .filter(n => !(query.endsWith(' -is:new') && n.isNew))
         .filter(n => !(query.endsWith(' -is:suspended') && n.suspended))
         .map(n => n.id);
@@ -2641,6 +2644,27 @@ test.describe('Anki nested deck searches', () => {
     await page.locator('#vocab-anki-sync').click();
     return calls;
   }
+
+  const partial = ['Suomi', 'Suomi::Skipped', 'Suomi::Skipped::Kept', 'Suomi::More'];
+  const mixed = partial.map((deck, i) => ({ id: i + 1, deck, word: ['kissa', 'salaisuus', 'talo', 'koira'][i] }));
+
+  test('unticking a child keeps direct parent notes and siblings but excludes that entire branch', async ({ page }) => {
+    await openDeckPicker(page, partial, mixed);
+    const sent = await captureImportedWords(page);
+    await page.locator('[data-deck-check="Suomi"]').check();
+    await page.locator('[data-deck-toggle="Suomi"]').click();
+    await page.locator('[data-deck-check="Suomi::Skipped"]').uncheck();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect.poll(() => sent.words).toEqual(['kissa', 'koira']);
+    expect((await savedAnkiDecks(page)).sort()).toEqual(['Suomi', 'Suomi::More']);
+  });
+
+  test('quick sync excludes unselected descendants but can reselect a grandchild', async ({ page }) => {
+    const sent = await captureImportedWords(page);
+    await quickSync(page, partial, mixed, ['Suomi', 'Suomi::Skipped::Kept']);
+    await expect.poll(() => sent.words).toEqual(['kissa', 'talo']);
+  });
 
   test('ticking a parent deck costs three searches, however many decks are inside, and imports the same words', async ({ page }) => {
     const calls = await openDeckPicker(page, tree, treeNotes);
