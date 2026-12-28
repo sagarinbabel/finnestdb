@@ -1535,6 +1535,7 @@ function resetClientSessionState(): void {
     state.dashboard = null;
     state.decks = [];
     forgetLearnerLists();
+    learnerLogin = historyView(); // New anonymous requests belong to the cleared login.
     state.decksTab = 'mine';
     state.role = 'anon';
     state.learningLanguages = ['FI', 'ET'];

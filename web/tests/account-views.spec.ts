@@ -280,3 +280,21 @@ test('switching learners discards the loaded EPUB and a chapter tooltip already 
   expect(JSON.parse(submitted)).toMatchObject({ text: 'Uusi teksti.' });
   expect(submitted).not.toContain(source);
 });
+
+test('after sign-out a fresh anonymous demo works without reloading the tab', async ({ page }) => {
+  const server = new Server();
+  await server.open(page, '/inspect');
+  await inspect(page);
+  await page.locator('#nav-signout').click();
+  await expect(page.locator('#landing-page')).toHaveClass(/active/);
+  await noOldParse(page);
+  await page.locator('#landing-text').fill('Kissa.');
+  const demo = page.waitForResponse('**/api/parse');
+  await page.locator('#landing-submit').click();
+  expect((await demo).status()).toBe(200);
+  await expect(page.locator('#results-page')).toHaveClass(/active/);
+  await expect(page.locator('#anon-privacy-footer')).toBeVisible();
+  await expect(page.locator('#read-view')).toContainText('Kissa.');
+  await expect(page.locator('#read-view')).not.toContainText(source);
+  await expect(page.locator('#landing-submit')).toBeEnabled();
+});
