@@ -257,3 +257,27 @@ test('marking a card known still waits for the server, which may skip what was n
   await server.held.shift()!();
   await expect(word(page)).toHaveText('sana3');
 });
+
+test('retrying a lost answer identifies the same action, but the next card has its own', async ({ page }) => {
+  await openReview(page);
+  const keys: string[] = [];
+  await page.route('**/api/review/answer', async route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) return route.abort();
+    return route.fallback();
+  });
+  await good(page).click();
+  await expect(page.locator('.toast.error')).toBeVisible();
+  await expect(word(page)).toHaveText('sana1');
+  await page.waitForTimeout(600); // past the double-click guard
+  await good(page).click();
+  await expect(word(page)).toHaveText('sana2');
+  await expect(good(page)).toBeEnabled();
+  await page.waitForTimeout(600);
+  await good(page).click();
+  await expect(word(page)).toHaveText('sana3');
+  await expect(good(page)).toBeEnabled();
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+});

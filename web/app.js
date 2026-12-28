@@ -1038,6 +1038,7 @@ function resetClientSessionState() {
     lastDeck = null;
     state.reviewDeckFilter = '';
     forgetParseSessions();
+    clearPendingDeck();
     try {
         sessionStorage.removeItem(LAST_PARSE_KEY);
     }
@@ -6894,11 +6895,42 @@ function renderResultsSaveState() {
         ? deriveTitle(state.currentSourceText, lang)
         : '';
 }
+// Keep only a fingerprint and a random action ID across a reload. A lost
+// response must not make an unchanged retry a second deck. An acknowledged
+// save, a different payload, or another learner starts a separate action.
+const PENDING_DECK_KEY = 'finnestdb:pendingDeck:v1';
+let pendingDeck = null;
+function clearPendingDeck() {
+    pendingDeck = null;
+    try {
+        sessionStorage.removeItem(PENDING_DECK_KEY);
+    }
+    catch { }
+}
+async function deckSaveKey(owner, body) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+    const fingerprint = owner + ':' + Array.from(new Uint8Array(bytes)).join('.');
+    if (!pendingDeck) {
+        try {
+            pendingDeck = JSON.parse(sessionStorage.getItem(PENDING_DECK_KEY) || 'null');
+        }
+        catch { }
+    }
+    if (pendingDeck?.fingerprint !== fingerprint || !pendingDeck.key) {
+        pendingDeck = { fingerprint, key: crypto.randomUUID() };
+        try {
+            sessionStorage.setItem(PENDING_DECK_KEY, JSON.stringify(pendingDeck));
+        }
+        catch { }
+    }
+    return pendingDeck.key;
+}
 async function saveCurrentResultsAsDeck() {
     const titleInput = document.getElementById('results-deck-title');
     const submitBtn = document.getElementById('results-save-submit');
     const publicCheckbox = document.getElementById('results-deck-public');
-    if (!titleInput || !submitBtn || !state.currentResults || !state.currentSourceText.trim())
+    const owner = state.user?.id;
+    if (!owner || !titleInput || !submitBtn || submitBtn.disabled || !state.currentResults || !state.currentSourceText.trim())
         return;
     const title = titleInput.value.trim();
     if (!title) {
@@ -6918,22 +6950,32 @@ async function saveCurrentResultsAsDeck() {
             const [surface, lemma, pos] = k.split(SENSE_KEY_SEP);
             return { surface, lemma, pos };
         });
+        const body = JSON.stringify({
+            title,
+            lang: state.currentResults.lang,
+            text: state.currentSourceText,
+            is_public: isPublic,
+            selected_senses: selectedSenses,
+        });
+        const key = await deckSaveKey(owner, body);
+        if (state.user?.id !== owner)
+            return;
         const resp = await fetch('/api/decks', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Learner-ID': String(owner) },
             credentials: 'same-origin',
-            body: JSON.stringify({
-                title,
-                lang: state.currentResults.lang,
-                text: state.currentSourceText,
-                is_public: isPublic,
-                selected_senses: selectedSenses,
-            }),
+            body,
         });
         if (!resp.ok) {
+            if (resp.status === 409 && pendingDeck?.key === key)
+                clearPendingDeck();
             throw new Error(await resp.text() || 'Failed to create deck');
         }
         const created = await resp.json();
+        if (pendingDeck?.key === key)
+            clearPendingDeck();
+        if (state.user?.id !== owner)
+            return;
         // Invalidate the official-deck cache so the new entry shows up
         // when the admin switches to the "Official decks" tab.
         if (isPublic)
@@ -7133,11 +7175,17 @@ function startReviewCard() {
         window.scrollTo({ top: 0, behavior: 'instant' });
     nextCardAt = performance.now();
 }
+// On a lost reply we restore the same card object, including its action
+// identity. A later review of the same word gets a fresh card and key.
+const answerKeys = new WeakMap();
 async function submitReviewAnswer(rating) {
     const card = state.currentReviewCard;
     const cardID = Number(card?.card_id || 0);
-    if (!card || !cardID || isStrayReviewClick())
+    const owner = state.user?.id;
+    if (!owner || !card || !cardID || isStrayReviewClick())
         return;
+    const key = answerKeys.get(card) || crypto.randomUUID();
+    answerKeys.set(card, key);
     answeredCard = card;
     const after = card.after;
     if (after) {
@@ -7148,17 +7196,26 @@ async function submitReviewAnswer(rating) {
     try {
         const resp = await fetch('/api/review/answer', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Learner-ID': String(owner) },
             credentials: 'same-origin',
             keepalive: true, // the learner may close the page, seeing the next card
             body: JSON.stringify({ card_id: cardID, rating }),
         });
+        if (state.user?.id !== owner)
+            return;
+        if (resp.status === 409) {
+            showToast(await resp.text(), 'error');
+            await showNextReviewCard();
+            return;
+        }
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to record review answer');
         }
         await showNextReviewCard();
     }
     catch (err) {
+        if (state.user?.id !== owner)
+            return;
         answeredCard = null;
         if (after && state.currentReviewCard === after) {
             state.currentReviewCard = card;

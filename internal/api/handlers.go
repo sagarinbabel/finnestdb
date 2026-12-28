@@ -844,23 +844,6 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newPerDay := 20
-	if raw, ok := user.Settings["new_per_day"]; ok {
-		switch v := raw.(type) {
-		case float64:
-			if int(v) > 0 {
-				newPerDay = int(v)
-			}
-		case int:
-			if v > 0 {
-				newPerDay = v
-			}
-		}
-	}
-	if newCount > newPerDay {
-		newCount = newPerDay
-	}
-
 	learning, active := store.UserLanguages(user.Settings)
 	stats, err := a.buildLanguageStats(auth.UserID, decksByLang)
 	if err != nil {
@@ -1499,6 +1482,37 @@ func hasSingleNormalizedForm(forms []string) bool {
 	return len(seen) == 1
 }
 
+// Bind retries to the signed-in learner and the decoded payload. A stale
+// tab must not turn a retry into a fresh write on a different account.
+func writeKey(w http.ResponseWriter, r *http.Request, auth *AuthContext, body any) (store.WriteKey, bool) {
+	if owner := r.Header.Get("X-Learner-ID"); owner != "" && owner != strconv.FormatInt(auth.UserID, 10) {
+		http.Error(w, "Sign-in changed. Reload before saving.", http.StatusConflict)
+		return store.WriteKey{}, false
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" {
+		return store.WriteKey{}, true
+	}
+	if len(key) > 64 {
+		http.Error(w, "Invalid request key", http.StatusBadRequest)
+		return store.WriteKey{}, false
+	}
+	data, err := json.Marshal(body)
+	if err != nil {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return store.WriteKey{}, false
+	}
+	return store.WriteKey{Key: key, Digest: sha256.Sum256(data)}, true
+}
+
+func writeSaveError(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrWriteConflict) {
+		http.Error(w, "This action was already saved. Reload to see the current state.", http.StatusConflict)
+		return
+	}
+	http.Error(w, "Database error", http.StatusInternalServerError)
+}
+
 func (a *API) handleCreateDeck(w http.ResponseWriter, r *http.Request, auth *AuthContext) {
 	w, done := a.slowLines.allow(w, r, auth)
 	defer done()
@@ -1519,6 +1533,18 @@ func (a *API) handleCreateDeck(w http.ResponseWriter, r *http.Request, auth *Aut
 
 	if req.IsPublic && !auth.IsAdmin {
 		http.Error(w, "Admin access required to publish official decks", http.StatusForbidden)
+		return
+	}
+
+	key, ok := writeKey(w, r, auth, req)
+	if !ok {
+		return
+	}
+	if id, err := a.store.PreviousDeckSave(auth.UserID, key); err != nil {
+		writeSaveError(w, err)
+		return
+	} else if id != 0 {
+		writeJSON(w, http.StatusOK, CreateDeckResponse{DeckID: id})
 		return
 	}
 
@@ -1543,14 +1569,6 @@ func (a *API) handleCreateDeck(w http.ResponseWriter, r *http.Request, auth *Aut
 	parsed, err := a.analyze(a.store, req.Lang, req.Text, "custom")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	// Create a parse session so deck-detail feedback can be attributed to the
-	// parser run that produced this deck.
-	parseID, err := a.store.CreateParseSession(&auth.UserID, parsed.Lang, parsed.Parser, req.Text, parsed.TotalTokens, len(parsed.Words))
-	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
 
@@ -1587,14 +1605,11 @@ func (a *API) handleCreateDeck(w http.ResponseWriter, r *http.Request, auth *Aut
 	// server-side ambiguity candidate set actually supports get a card.
 	a.injectSelectedSenses(sentences, req.Lang, req.SelectedSenses)
 
-	deckID, err := a.store.CreateDeckWithSentencesOptions(auth.UserID, title, req.Lang, req.IsPublic, sentences)
+	deckID, err := a.store.SaveParsedDeck(auth.UserID, title, req.IsPublic, sentences, store.ParseSession{
+		Lang: req.Lang, Parser: parsed.Parser, SourceText: req.Text, TotalTokens: parsed.TotalTokens, UniqueWords: len(parsed.Words),
+	}, key)
 	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
-		return
-	}
-
-	if err := a.store.SetDeckParseSession(auth.UserID, deckID, parseID); err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		writeSaveError(w, err)
 		return
 	}
 
@@ -2405,12 +2420,16 @@ func (a *API) HandleReviewAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Rating must be again, hard, good, or easy", http.StatusBadRequest)
 		return
 	}
-	if err := a.store.RecordReviewAnswer(auth.UserID, req.CardID, req.Rating); err != nil {
+	key, ok := writeKey(w, r, auth, req)
+	if !ok {
+		return
+	}
+	if err := a.store.RecordReviewAnswerOnce(auth.UserID, req.CardID, req.Rating, key); err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, "Card not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		writeSaveError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
