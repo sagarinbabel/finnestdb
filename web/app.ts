@@ -1018,12 +1018,13 @@ let languagesFrom = 0;  // requests up to this one may carry a language since ch
 
 async function fetchMe(background = false, sessionOnly = false): Promise<void> {
     const asked = ++meAsked;
+    const login = historyView();
     if (!sessionOnly) countsStale = false;
     try {
         const resp = await fetch(sessionOnly ? '/api/me?session=1' : '/api/me', { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(`/api/me ${resp.status}`);
         const data: MeResponse = await resp.json();
-        if (asked < meShown) return;
+        if (asked < meShown || login !== historyView()) return;
         meShown = asked;
         if (data.languages && asked <= languagesFrom) {
             data.languages.learning = state.learningLanguages;
@@ -1036,7 +1037,7 @@ async function fetchMe(background = false, sessionOnly = false): Promise<void> {
         if (routed) showNewCounts(state.activeLanguage !== language, firstCounts);
         else startRouting();
     } catch (err) {
-        if (asked < meShown) return;
+        if (asked < meShown || login !== historyView()) return;
         if (background) {
             // The last numbers are known to be out of date: say so, don't show them.
             state.dashboard = null;
@@ -1058,12 +1059,16 @@ function missingCountsText(): string {
 
 function applyMeResponse(data: MeResponse): void {
     const user = data.authenticated ? (data.user || null) : null;
-    if (user?.id !== state.user?.id) forgetParseSessions();
+    const switched = state.user && user && user.id !== state.user.id;
+    if (user?.id !== state.user?.id) {
+        if (state.user) forgetLearnerLists();
+        forgetParseSessions();
+    }
+    learnerLogin = historyView();
     state.user = user;
     state.dashboard = data.dashboard || null;
     state.decks = data.dashboard?.decks || [];
     state.role = computeRole(state.user);
-    if (lastDeck?.user !== state.user?.id) lastDeck = null;
     if (typeof data.anon_max_chars === 'number' && data.anon_max_chars > 0) {
         state.anonMaxChars = data.anon_max_chars;
     }
@@ -1082,6 +1087,8 @@ function applyMeResponse(data: MeResponse): void {
     renderNavLanguageSelector();
     updateInspectLede();
     renderDashboard();
+    // The old list was discarded. Reopen this view for the new account.
+    if (switched && (currentRoute() === '/vocab' || DECK_DETAIL_RE.test(currentRoute()))) renderRoute();
 }
 
 // ── Language settings ──────────────────────────────────────────────────────
@@ -1448,6 +1455,45 @@ async function handleSignout(): Promise<void> {
     navigate('/');
 }
 
+// A login can change while a request is in flight, even back to the same
+// account. A reply belongs to the login that started it.
+let learnerSession = 0;
+let learnerLogin = '';
+
+function sameLearner(session: number): boolean {
+    return learnerSession === session && learnerLogin === historyView();
+}
+
+function forgetLearnerLists(): void {
+    ++learnerSession;
+    state.knownWords = [];
+    knownWordsLang = '';
+    nextWordRemoval = 0;
+    showKnownWords();
+    renderKnownWordsUnresolved([]);
+    document.querySelector<HTMLFormElement>('#known-words-form')?.reset();
+    closeAnkiImportModal();
+    activeDialog?.cancel();
+    for (const id of ['vocab-file-status', 'vocab-anki-status', 'decks-list', 'dashboard-decks-list', 'official-decks-list']) {
+        document.getElementById(id)?.replaceChildren();
+    }
+    state.officialDecks = [];
+    state.officialDecksLoaded = false;
+    state.languageStats = {};
+    lastDeck = null;
+    state.currentDeckID = null;
+    state.currentDeckCreatedAt = '';
+    if (state.currentContext === 'deck') {
+        state.formIndex.clear();
+        state.currentResults = null;
+        state.currentTextPreview = '';
+        state.currentRow = null;
+        state.currentLemmaStates.clear();
+        state.currentContext = 'inspect';
+        clearResultsDom();
+    }
+}
+
 // Clears all signed-in client state and flips the UI back to the anonymous
 // role. Shared by sign-out and account deletion - the server has already
 // invalidated (or deleted) the session by the time this runs.
@@ -1456,13 +1502,11 @@ function resetClientSessionState(): void {
     state.user = null;
     state.dashboard = null;
     state.decks = [];
-    state.officialDecks = [];
-    state.officialDecksLoaded = false;
+    forgetLearnerLists();
     state.decksTab = 'mine';
     state.role = 'anon';
     state.learningLanguages = ['FI', 'ET'];
     state.activeLanguage = 'FI';
-    state.languageStats = {};
     state.currentResults = null;
     state.currentTextPreview = '';
     state.currentSourceText = '';
@@ -1472,7 +1516,6 @@ function resetClientSessionState(): void {
     state.currentRow = null;
     state.currentLemmaStates.clear();
     state.currentReviewCard = null;
-    lastDeck = null;
     state.reviewDeckFilter = '';
     forgetParseSessions();
     try { sessionStorage.removeItem(LAST_PARSE_KEY); } catch {}
@@ -1525,6 +1568,9 @@ function clearResultsDom(): void {
     setText('results-duration', '');
     setText('results-stats', '');
     setText('results-parser', '');
+    setText('results-created', '');
+    setText('deck-comprehension', '');
+    document.getElementById('deck-comprehension')?.classList.add('hidden');
     const inspectInput  = document.getElementById('inspect-text') as HTMLTextAreaElement | null;
     const workbenchText = document.getElementById('parse-text')   as HTMLTextAreaElement | null;
     if (inspectInput)  inspectInput.value = '';
@@ -2267,10 +2313,43 @@ function checkHistoryLogin(): boolean {
     return false;
 }
 
-window.cookieStore?.addEventListener('change', checkHistoryLogin);
-window.addEventListener('pageshow', checkHistoryLogin);
-window.addEventListener('focus', checkHistoryLogin);
-document.addEventListener('visibilitychange', checkHistoryLogin);
+function checkLogin(): void {
+    checkHistoryLogin();
+    const login = historyView();
+    if (!state.user || learnerLogin === login) return;
+    if (!login) {
+        resetClientSessionState();
+        navigate('/');
+        return;
+    }
+    // A replacement login in another tab needs a fresh identity and counts.
+    // Invalidate pending replies before the next page can draw anything.
+    meShown = ++meAsked;
+    learnerLogin = login;
+    state.decks = [];
+    state.dashboard = null;
+    forgetLearnerLists();
+    void fetchMe(true);
+}
+
+window.cookieStore?.addEventListener('change', checkLogin);
+window.addEventListener('focus', checkLogin);
+window.addEventListener('hashchange', checkLogin);
+document.addEventListener('visibilitychange', checkLogin);
+
+// Back can restore a whole document without a single server request. Freeze
+// signed-in pages hidden and reopen them through the normal session check,
+// including older logins without a marker.
+window.addEventListener('pagehide', event => {
+    if (event.persisted && state.user) document.body.style.display = 'none';
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted && document.body.style.display === 'none') {
+        window.location.reload();
+        return;
+    }
+    checkLogin();
+});
 
 async function loadParseSessions(): Promise<void> {
     const owner = state.user?.id;
@@ -2542,13 +2621,16 @@ function renderOfficialDecksTab(): void {
 }
 
 async function loadOfficialDecks(): Promise<void> {
+    const session = learnerSession;
     try {
         const resp = await fetch('/api/decks/public', { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to load official decks');
         const data = await resp.json() as { decks: OfficialDeckSummary[] };
+        if (!sameLearner(session)) return;
         state.officialDecks = data.decks || [];
         state.officialDecksLoaded = true;
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         // Surface the failure via toast but DON'T wipe state.officialDecks or
         // mark the cache as loaded - wiping would render the misleading
         // "No official decks have been published yet" empty state on a
@@ -2675,16 +2757,19 @@ let knownWordsChanges = 0; // changes saved from this page
 async function loadKnownWords(): Promise<void> {
     if (state.role === 'anon') return;
     const lang = state.activeLanguage;
+    const session = learnerSession;
     const changes = knownWordsChanges;
     try {
         const resp = await fetch(`/api/known-words?lang=${encodeURIComponent(lang)}`, { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to load known words');
         const data = await resp.json() as KnownWordsListResponse;
+        if (!sameLearner(session)) return;
         if (changes !== knownWordsChanges) return loadKnownWords(); // this list may lack the change
         state.knownWords = data.known_words || [];
         knownWordsLang = lang;
         showKnownWords();
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         state.knownWords = [];
         knownWordsLang = '';
         renderKnownWordsPanel();
@@ -2752,6 +2837,8 @@ function describeReplaceResult(data: KnownWordsReplaceResponse): string {
 }
 
 async function importKnownWords(): Promise<void> {
+    const session = learnerSession;
+    if (!sameLearner(session)) return;
     const input = document.getElementById('known-words-input') as HTMLTextAreaElement | null;
     const submitBtn = document.getElementById('known-words-submit') as HTMLButtonElement | null;
     const summary = document.getElementById('known-words-summary');
@@ -2768,13 +2855,16 @@ async function importKnownWords(): Promise<void> {
     submitBtn.textContent = 'Importing...';
     try {
         const data = await postKnownWords(words);
+        if (!sameLearner(session)) return;
         input.value = '';
         renderKnownWordsUnresolved(data.unresolved || []);
         if (summary) summary.textContent = describeImportResult(data);
         await loadKnownWords();
+        if (!sameLearner(session)) return;
         knownWordsChanged();
         showToast('Known words imported.', 'success');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err.message || 'Failed to import known words.', 'error');
     } finally {
         submitBtn.disabled = false;
@@ -2801,10 +2891,12 @@ function parseFileWords(raw: string): string[] {
 }
 
 async function importKnownWordsFromFile(file: File): Promise<void> {
+    const session = learnerSession;
     const status = document.getElementById('vocab-file-status');
     if (status) status.textContent = `Reading ${file.name}…`;
     try {
         const text = await file.text();
+        if (!sameLearner(session)) return;
         const words = parseFileWords(text);
         if (words.length === 0) {
             if (status) status.textContent = '';
@@ -2813,12 +2905,15 @@ async function importKnownWordsFromFile(file: File): Promise<void> {
         }
         if (status) status.textContent = `Importing ${words.length.toLocaleString()} words from ${file.name}…`;
         const data = await postKnownWords(words);
+        if (!sameLearner(session)) return;
         renderKnownWordsUnresolved(data.unresolved || []);
         if (status) status.textContent = `${file.name}: ${describeImportResult(data)}`;
         await loadKnownWords();
+        if (!sameLearner(session)) return;
         knownWordsChanged();
         showToast('Known words imported.', 'success');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         if (status) status.textContent = '';
         showToast(err.message || 'Failed to import file.', 'error');
     }
@@ -3393,15 +3488,7 @@ async function runSyncDiscovery(sessionID: number): Promise<SyncDiscoveryResultO
         }
 
         // Fetch notes (all + studied + non-suspended sets per deck).
-        const decks = ankiDecksToSearch(ankiImport.selected);
-        const perDeck = await Promise.all(decks.map(async (d) => {
-            const [all, studied, notSuspended] = await Promise.all([
-                ankiInvoke<number[]>('findNotes', { query: `deck:"${d}"` }),
-                ankiInvoke<number[]>('findNotes', { query: `deck:"${d}" -is:new` }),
-                ankiInvoke<number[]>('findNotes', { query: `deck:"${d}" -is:suspended` }),
-            ]);
-            return { all, studied, notSuspended };
-        }));
+        const perDeck = await findSelectedAnkiNotes();
         if (isAnkiImportCancelled(sessionID)) return cancelled();
         const studiedSet = new Set<number>();
         const notSuspendedSet = new Set<number>();
@@ -3578,13 +3665,41 @@ async function connectAndLoadDecks(): Promise<void> {
 // picked for a card type. Kept as they are: decks inside "filtered" or "current"
 // (Anki reads those two names as commands, not as a parent deck) and names with
 // a double quote (it ends the search text early).
-function ankiDecksToSearch(selected: Set<string>): string[] {
+function findSelectedAnkiNotes() {
+    const { selected, deckNames } = ankiImport;
+    // A checked parent includes its own notes. Exclude only the unchecked
+    // branches. A rechecked grandchild below a gap needs a separate search.
+    function selectedParents(name: string): string[] {
+        const parents: string[] = [];
+        for (const parent of ancestorPaths(name).reverse()) {
+            if (!selected.has(parent)) break;
+            parents.push(parent);
+        }
+        return parents;
+    }
+    const exclusions = new Map<string, string>();
+    for (const name of deckNames) {
+        if (selected.has(name)) continue;
+        const literal = name.replace(/["\\*]/g, '\\$&');
+        for (const parent of selectedParents(name)) {
+            exclusions.set(parent, (exclusions.get(parent) || '') + ` -deck:"${literal}"`);
+        }
+    }
     const earlier = new Set<string>();
-    return Array.from(selected).filter(name => {
-        const covered = ancestorPaths(name).some(outer => earlier.has(outer));
+    const decks = Array.from(selected).filter(name => {
+        const covered = selectedParents(name).some(outer => earlier.has(outer));
         earlier.add(name);
         return !covered || /^(filtered|current)::|"/i.test(name);
     });
+    return Promise.all(decks.map(async name => {
+        const query = `deck:"${name}"` + (exclusions.get(name) || '');
+        const [all, studied, notSuspended] = await Promise.all([
+            ankiInvoke<number[]>('findNotes', { query }),
+            ankiInvoke<number[]>('findNotes', { query: `${query} -is:new` }),
+            ankiInvoke<number[]>('findNotes', { query: `${query} -is:suspended` }),
+        ]);
+        return { all, studied, notSuspended };
+    }));
 }
 
 function ancestorPaths(deckName: string): string[] {
@@ -3762,7 +3877,6 @@ async function loadAnkiModelsForSelection(): Promise<void> {
     if (fieldsContainer) fieldsContainer.innerHTML = '';
 
     try {
-        const decks = ankiDecksToSearch(ankiImport.selected);
         // For each selected deck, fetch the full note set plus two subsets:
         //   - "studied"      = notes with at least one non-new card (-is:new)
         //   - "notSuspended" = notes with at least one non-suspended card
@@ -3770,14 +3884,7 @@ async function loadAnkiModelsForSelection(): Promise<void> {
         // true only when every card on the note is paused. Three queries per
         // deck, fired in parallel - even for a few dozen decks the discovery
         // step stays comfortably under a second.
-        const perDeck = await Promise.all(decks.map(async (d) => {
-            const [all, studied, notSuspended] = await Promise.all([
-                ankiInvoke<number[]>('findNotes', { query: `deck:"${d}"` }),
-                ankiInvoke<number[]>('findNotes', { query: `deck:"${d}" -is:new` }),
-                ankiInvoke<number[]>('findNotes', { query: `deck:"${d}" -is:suspended` }),
-            ]);
-            return { all, studied, notSuspended };
-        }));
+        const perDeck = await findSelectedAnkiNotes();
         const studiedSet = new Set<number>();
         const notSuspendedSet = new Set<number>();
         const allIDsSeen = new Set<number>();
@@ -4477,7 +4584,14 @@ async function copyAnkiSetupConfig(): Promise<void> {
     }
 }
 
+// The next chip can move under the pointer between the two clicks of a
+// double click. Guard the request and a short interval after the list moves.
+let nextWordRemoval = 0;
+
 async function deleteKnownWord(lemma: string, pos: string): Promise<void> {
+    const session = learnerSession;
+    if (!sameLearner(session) || performance.now() < nextWordRemoval) return;
+    nextWordRemoval = Infinity;
     const lang = state.activeLanguage;
     try {
         const params = new URLSearchParams({ lang, lemma, pos });
@@ -4486,16 +4600,21 @@ async function deleteKnownWord(lemma: string, pos: string): Promise<void> {
             credentials: 'same-origin',
         });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to remove known word');
+        if (!sameLearner(session)) return;
+        nextWordRemoval = performance.now() + STRAY_CLICK_MS;
         state.knownWords = state.knownWords.filter(word => !(word.lemma === lemma && word.pos === pos && word.lang === lang));
         showKnownWords();
         knownWordsChanged();
         showToast('Known word removed.', 'success');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
+        nextWordRemoval = 0;
         showToast(err.message || 'Failed to remove known word.', 'error');
     }
 }
 
 async function deleteAllKnownWords(): Promise<void> {
+    const session = learnerSession;
     const lang = state.activeLanguage;
     const langName = languageName(lang);
     const count = state.knownWords.length;
@@ -4509,7 +4628,7 @@ async function deleteAllKnownWords(): Promise<void> {
         confirmLabel: 'Delete all',
         danger:       true,
     });
-    if (!confirmed) return;
+    if (!confirmed || !sameLearner(session)) return;
 
     const button = document.getElementById('vocab-delete-all') as HTMLButtonElement | null;
     if (button) button.disabled = true;
@@ -4520,12 +4639,14 @@ async function deleteAllKnownWords(): Promise<void> {
             credentials: 'same-origin',
         });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to delete vocabulary');
+        if (!sameLearner(session)) return;
         state.knownWords = state.knownWords.filter(word => word.lang !== lang);
         showKnownWords();
         renderKnownWordsUnresolved([]);
         knownWordsChanged();
         showToast(`${langName} vocabulary cleared.`, 'success');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err.message || 'Failed to delete vocabulary.', 'error');
     } finally {
         if (button) button.disabled = false;
@@ -7347,6 +7468,7 @@ async function restoreLastParse(): Promise<boolean> {
 let lastDeck: { user: number; id: number; tag: string; body: string } | null = null;
 
 async function loadDeckDetail(deckID: number): Promise<void> {
+    const session = learnerSession;
     document.body.dataset.resultsContext = 'deck';
     const titleEl = document.getElementById('results-title');
     if (titleEl) titleEl.textContent = 'Loading deck…';
@@ -7360,12 +7482,14 @@ async function loadDeckDetail(deckID: number): Promise<void> {
             credentials: 'same-origin',
             headers: kept ? { 'If-None-Match': kept.tag } : {},
         });
+        if (!sameLearner(session)) return;
         if (resp.status === 404) {
             showToast('Deck not found.', 'error');
             navigate('/decks');
             return;
         }
         let body = await resp.text();
+        if (!sameLearner(session)) return;
         if (kept && resp.status === 304) {
             body = kept.body;
         } else {
@@ -7387,6 +7511,7 @@ async function loadDeckDetail(deckID: number): Promise<void> {
         showResults(parseResponse, data.title, (data.parser as ParserMode) || 'custom', 'deck');
         void loadDeckComprehension(deckID);
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err.message || 'Failed to load deck.', 'error');
         navigate('/decks');
     }
@@ -7397,13 +7522,14 @@ async function loadDeckDetail(deckID: number): Promise<void> {
 // before → after coverage if the user learns the top unlock candidates.
 // Non-fatal on any failure - the deck page works without the projection.
 async function loadDeckComprehension(deckID: number): Promise<void> {
+    const session = learnerSession;
     const panel = document.getElementById('deck-comprehension');
     if (!panel) return;
     try {
         const resp = await fetch(`/api/decks/${deckID}/comprehension`, { credentials: 'same-origin' });
         if (!resp.ok) return;
         const data: DeckComprehension = await resp.json();
-        if (state.currentDeckID !== deckID || !data.total_tokens) return;
+        if (!sameLearner(session) || state.currentDeckID !== deckID || !data.total_tokens) return;
 
         const unlocks = data.top_unlocks || [];
         const projected = Math.min(100,
