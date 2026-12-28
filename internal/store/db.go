@@ -428,6 +428,15 @@ func (d *DB) initSchema() error {
 		settings_json TEXT DEFAULT '{"new_per_day":20,"retention":0.9,"theme":"system","learning_languages":["FI","ET"],"active_language":"FI"}'
 	);
 
+	CREATE TABLE IF NOT EXISTS write_receipts (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		action TEXT NOT NULL,
+		request_key TEXT NOT NULL,
+		digest BLOB NOT NULL,
+		result_id INTEGER NOT NULL,
+		PRIMARY KEY(user_id, action, request_key)
+	) WITHOUT ROWID;
+
 	CREATE TABLE IF NOT EXISTS decks (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
@@ -2343,11 +2352,25 @@ func (d *DB) CreateDeckWithSentences(userID int64, title, lang string, sentences
 // public (visible to all users under "Official decks"). Callers are
 // responsible for authorising the isPublic flag - see handleCreateDeck.
 func (d *DB) CreateDeckWithSentencesOptions(userID int64, title, lang string, isPublic bool, sentences []DeckSentenceInput) (int64, error) {
+	return d.saveDeck(userID, title, lang, isPublic, sentences, nil, WriteKey{})
+}
+
+// SaveParsedDeck commits the deck, its History entry and the retry receipt
+// together. A failed save must not leave the learner's source behind.
+func (d *DB) SaveParsedDeck(userID int64, title string, isPublic bool, sentences []DeckSentenceInput, session ParseSession, key WriteKey) (int64, error) {
+	return d.saveDeck(userID, title, session.Lang, isPublic, sentences, &session, key)
+}
+
+func (d *DB) saveDeck(userID int64, title, lang string, isPublic bool, sentences []DeckSentenceInput, session *ParseSession, key WriteKey) (int64, error) {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+
+	if id, err := key.lookup(tx, userID, "deck"); err != nil || id != 0 {
+		return id, err
+	}
 
 	// One review card per distinct (surface_norm, lemma, pos): surface-form-in-
 	// context is the alpha card identity, so the same lemma appearing under two
@@ -2389,6 +2412,19 @@ func (d *DB) CreateDeckWithSentencesOptions(userID int64, title, lang string, is
 
 	deckID, err := createDeck(tx, userID, title, lang, isPublic)
 	if err != nil {
+		return 0, err
+	}
+
+	if session != nil {
+		parseID, err := createParseSession(tx, &userID, lang, session.Parser, session.SourceText, session.TotalTokens, session.UniqueWords)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec("UPDATE decks SET parse_session_id = ? WHERE id = ?", parseID, deckID); err != nil {
+			return 0, err
+		}
+	}
+	if err := key.remember(tx, userID, "deck", deckID); err != nil {
 		return 0, err
 	}
 
@@ -2808,6 +2844,10 @@ func (d *DB) DeleteDeck(userID, deckID int64) error {
 	}
 	if rowsAffected == 0 {
 		return sql.ErrNoRows
+	}
+	// Keep the spent key to reject delayed retries, but forget the fingerprint.
+	if _, err := tx.Exec("UPDATE write_receipts SET digest = X'' WHERE user_id = ? AND action = 'deck' AND result_id = ?", userID, deckID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -3839,6 +3879,14 @@ func (d *DB) RecordReviewAnswer(userID, cardID int64, rating string) error {
 // a given now, including on cards previously touched by FSRS - the rollback
 // path). When true it routes through FSRS with lazy state derivation.
 func (d *DB) recordReviewAnswerAt(userID, cardID int64, rating string, now time.Time, fsrsEnabled bool) error {
+	return d.recordAnswer(userID, cardID, rating, now, fsrsEnabled, WriteKey{})
+}
+
+func (d *DB) RecordReviewAnswerOnce(userID, cardID int64, rating string, key WriteKey) error {
+	return d.recordAnswer(userID, cardID, rating, time.Now().UTC(), FSRSEnabled(), key)
+}
+
+func (d *DB) recordAnswer(userID, cardID int64, rating string, now time.Time, fsrsEnabled bool, key WriteKey) error {
 	// Validate here, not only at the HTTP edge. ratingToFSRS maps any
 	// unrecognized string to Good and nextAlphaStepScheduleForRatingAt treats
 	// it as the default branch, so an unknown rating silently advanced the
@@ -3855,6 +3903,10 @@ func (d *DB) recordReviewAnswerAt(userID, cardID int64, rating string, now time.
 		return err
 	}
 	defer tx.Rollback()
+
+	if id, err := key.lookup(tx, userID, "review"); err != nil || id != 0 {
+		return err
+	}
 
 	card, schedule, err := getOwnedCardSchedule(tx, userID, cardID)
 	if err != nil {
@@ -3920,6 +3972,9 @@ func (d *DB) recordReviewAnswerAt(userID, cardID int64, rating string, now time.
 		`INSERT INTO review_log (user_id, card_id, lang, rating, reviewed_at) VALUES (?, ?, ?, ?, ?)`,
 		userID, cardID, card.Lang, rating, sqliteTime(now),
 	); err != nil {
+		return err
+	}
+	if err := key.remember(tx, userID, "review", cardID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -4071,7 +4126,11 @@ func (d *DB) MarkCardIgnored(userID, cardID int64) error {
 }
 
 func (d *DB) CreateParseSession(userID *int64, lang, parser, sourceText string, totalTokens, uniqueWords int) (int64, error) {
-	result, err := d.db.Exec(
+	return createParseSession(d.db, userID, lang, parser, sourceText, totalTokens, uniqueWords)
+}
+
+func createParseSession(q sqlReadWriter, userID *int64, lang, parser, sourceText string, totalTokens, uniqueWords int) (int64, error) {
+	result, err := q.Exec(
 		`INSERT INTO parse_sessions (user_id, lang, parser, source_text, total_tokens, unique_words)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
 		userID, lang, parser, sourceText, totalTokens, uniqueWords,
@@ -5234,20 +5293,12 @@ func (d *DB) userNewCardsPerDay(userID int64) (int, error) {
 		_ = json.Unmarshal([]byte(settingsJSON), &settings)
 	}
 
-	newPerDay := 20
-	if raw, ok := settings["new_per_day"]; ok {
-		switch v := raw.(type) {
-		case float64:
-			if int(v) > 0 {
-				newPerDay = int(v)
-			}
-		case int:
-			if v > 0 {
-				newPerDay = v
-			}
-		}
+	// An explicit zero pauses introductions. Absent or malformed settings
+	// retain the default, and already-introduced reviews are unaffected.
+	if v, ok := settings["new_per_day"].(float64); ok && v >= 0 && float64(int(v)) == v {
+		return int(v), nil
 	}
-	return newPerDay, nil
+	return 20, nil
 }
 
 // nextAlphaStepScheduleForRating is the public-alpha review scheduler. It uses

@@ -452,3 +452,26 @@ test('a double click on Add does not go on to ask about removing the deck', asyn
   await expect(page.locator('#dialog-modal')).toBeHidden();
   expect(server.saves).toEqual(['POST /api/decks/9/subscribe']);
 });
+
+test('a lost deck save is retried with the same key until the learner changes the deck', async ({ page }) => {
+  await open(page, '#/inspect');
+  await ACTIONS.find(a => a.name === 'save deck')!.prepare!(page);
+  const keys: string[] = [];
+  await page.route('**/api/decks', async route => {
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length < 3) return route.abort();
+    return route.fallback();
+  });
+  const button = page.locator('#results-save-submit');
+  for (let n = 1; n <= 2; n++) {
+    await button.click();
+    await expect.poll(() => keys.length).toBe(n);
+    await expect(button).toBeEnabled();
+  }
+  await page.locator('#results-deck-title').fill('Different title');
+  await button.click();
+  await expect(page.locator('#decks-page')).toHaveClass(/active/);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+});
