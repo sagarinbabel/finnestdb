@@ -154,8 +154,7 @@ func TestKaikkiTagsToFeats_EmptyAndUnknown(t *testing.T) {
 	if got := kaikkiTagsToFeats([]string{"unknown-tag", "another-mystery"}, "NOUN"); got != "" {
 		t.Errorf("unknown tags: got %q, want empty", got)
 	}
-	// Possessive marker is NOT translated to FEATS - caller filters it
-	// at hasPossessiveTag time before reaching the mapper.
+	// skipKaikkiForm filters possessives before the FEATS mapper runs.
 	if got := kaikkiTagsToFeats([]string{"possessive", "singular", "first-person"}, "NOUN"); got != "Number=Sing|Person=1" {
 		t.Errorf("possessive: got %q, want %q", got, "Number=Sing|Person=1")
 	}

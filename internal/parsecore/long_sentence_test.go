@@ -227,3 +227,27 @@ func TestExamplesStayShortWithoutPunctuation(t *testing.T) {
 		}
 	})
 }
+
+// A list of independent readings used to become a single word, so the long
+// sentence splitter could never cut the example and Inspect lost the counts.
+func TestThreeDigitListsKeepSeparateWordCounts(t *testing.T) {
+	db, err := store.NewDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, parser := range SupportedParsers() {
+		result, err := Analyze(db, "FI", strings.Repeat("123 456 789 ", 500), parser)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.TotalTokens != 1500 || len(result.Words) != 3 || len(result.Sentences) < 2 {
+			t.Fatalf("%s: got %d tokens, %d words and %d sentences", parser, result.TotalTokens, len(result.Words), len(result.Sentences))
+		}
+		for _, word := range result.Words {
+			if word.Count != 500 || len(word.Lemma) != 3 || word.POS != "NUM" {
+				t.Fatalf("%s: wrong numeric entry: %+v", parser, word)
+			}
+		}
+	}
+}

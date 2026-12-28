@@ -24,7 +24,7 @@ const suppressedCardPerCardLookup = `EXISTS (
 	          AND ci.lemma = c.lemma
 	          AND ci.pos = c.pos)
 	      OR (ci.lemma = '' AND ci.pos = ''
-	          AND ci.norm_surface = c.surface_norm)
+	          AND ci.norm_surface = normalize_surface(c.surface_norm))
 	       )
 )`
 
@@ -177,7 +177,7 @@ func TestQuarantineCheckReadsTheListOncePerStatement(t *testing.T) {
 func TestQuarantineCheckWorkDoesNotGrowWithCardsTimesIssues(t *testing.T) {
 	const cards = 2000
 	comparisons := func(rule string, issues int) int {
-		db, err := sql.Open("sqlite3", ":memory:")
+		db, err := sql.Open("finnest-sqlite3", ":memory:")
 		if err != nil {
 			t.Fatal(err)
 		}

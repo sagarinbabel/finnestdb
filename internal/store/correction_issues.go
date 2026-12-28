@@ -89,7 +89,7 @@ type CorrectionIssue struct {
 // and in one place is what lets the suppression queries below reproduce the
 // same key.
 func normalizeIssueSurface(surface string) string {
-	return strings.ToLower(strings.TrimSpace(surface))
+	return NormalizeCardSurface(surface)
 }
 
 // groupFeedbackIntoIssue finds or creates the correction_issues row matching a
@@ -515,11 +515,19 @@ func errIfNoRows(res sql.Result) error {
 //
 // Only status = 'quarantined' issues suppress. open/fixed/reopened do not.
 
+// A surface quarantine can check every token in a book. For printable ASCII
+// with no whitespace SQLite lower() is equivalent and avoids a Go callback per
+// token. Route all spaces, control characters and non-ASCII through Go.
+func issueSurfaceExpr(column string) string {
+	return `CASE WHEN ` + column + ` GLOB '*[^!-~]*' THEN normalize_surface(` + column + `) ELSE lower(` + column + `) END`
+}
+
 // suppressedCardPredicate returns a SQL boolean expression (for a WHERE/CASE
 // clause) that is TRUE when the card aliased as cardAlias is suppressed by a
 // quarantined issue. It matches either the (lang, lemma, pos) sense scope for
 // issues carrying a concrete lemma/pos, or the (lang, normalized surface) scope
-// for surface-only issues against the card's surface_norm.
+// for surface-only issues. Normalize at lookup too: pre-upgrade cards whose
+// canonical key was already occupied retain their old keys and history.
 //
 // The quarantined issues are read once per statement, not once per card: callers
 // test every card a learner has. CASE keeps each test an indexed lookup in that
@@ -531,7 +539,7 @@ func suppressedCardPredicate(cardAlias string) string {
 		WHEN (` + cardAlias + `.lang, ` + cardAlias + `.lemma, ` + cardAlias + `.pos) IN (
 			SELECT lang, lemma, pos FROM correction_issues
 			 WHERE status = 'quarantined' AND lemma <> '' AND pos <> '') THEN 1
-		WHEN (` + cardAlias + `.lang, ` + cardAlias + `.surface_norm) IN (
+		WHEN (` + cardAlias + `.lang, ` + issueSurfaceExpr(cardAlias+".surface_norm") + `) IN (
 			SELECT lang, norm_surface FROM correction_issues
 			 WHERE status = 'quarantined' AND lemma = '' AND pos = '') THEN 1
 		ELSE 0
@@ -553,7 +561,7 @@ func suppressedOccurrencePredicate(occAlias, deckLang string) string {
 		WHEN (` + deckLang + `, ` + occAlias + `.lemma, ` + occAlias + `.pos) IN (
 			SELECT lang, lemma, pos FROM correction_issues
 			 WHERE status = 'quarantined' AND lemma <> '' AND pos <> '') THEN 1
-		WHEN (` + deckLang + `, lower(` + occAlias + `.surface)) IN (
+		WHEN (` + deckLang + `, ` + issueSurfaceExpr(occAlias+".surface") + `) IN (
 			SELECT lang, norm_surface FROM correction_issues
 			 WHERE status = 'quarantined' AND lemma = '' AND pos = '') THEN 1
 		ELSE 0

@@ -13,10 +13,28 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 
 	lemmatizer "finnestdb/pkg/lemmatizer-fi-et"
 )
+
+// SQLite's built-in lower() only handles ASCII. Install the same normalizer
+// used at card creation on every connection, under its own name so unrelated
+// expressions and indexes (e.g. lower(email)) keep their original semantics.
+var storeDriver = &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error {
+	return c.RegisterFunc("normalize_surface", func(value any) any {
+		// In outer joins, preserve SQL NULL for decks with no occurrence.
+		surface, ok := value.(string)
+		if !ok {
+			return nil
+		}
+		return NormalizeCardSurface(surface)
+	}, true)
+}}
+
+func init() {
+	sql.Register("finnest-sqlite3", storeDriver)
+}
 
 type DB struct {
 	db *sql.DB
@@ -306,7 +324,7 @@ func NewDB(dbPath string) (*DB, error) {
 	// once with "database is locked" (SQLITE_BUSY_SNAPSHOT) - no waiting. The
 	// price: a function holding a transaction must not write through d.db, or
 	// it waits for itself until the timeout.
-	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000&_foreign_keys=on&_txlock=immediate")
+	db, err := sql.Open("finnest-sqlite3", dbPath+"?_busy_timeout=5000&_foreign_keys=on&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +509,7 @@ func (d *DB) initSchema() error {
 
 	-- A review card is keyed by the normalized surface form the learner
 	-- encountered PLUS the resolved sense (lemma, pos). surface_norm =
-	-- lower(trim(surface)); it is the alpha review identity's primary axis, with
+	-- NormalizeCardSurface(surface); it is the alpha review identity's primary axis, with
 	-- (lemma, pos) kept as the sense discriminator so homographs (same surface,
 	-- different lemma/POS) get separate sense cards and are NOT collapsed. See
 	-- docs/srs-deck-spec.md "Card content" / "Open decisions". MWE cards
@@ -820,7 +838,7 @@ func (d *DB) initSchema() error {
 	if _, err := d.db.Exec(`DROP INDEX IF EXISTS idx_cards_user_lang_lemma_pos_null_mwe`); err != nil {
 		return err
 	}
-	if _, err := d.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_cards_user_lang_surface_lemma_pos_null_mwe ON cards(user_id, lang, surface_norm, lemma, pos) WHERE mwe_id IS NULL`); err != nil {
+	if err := d.ensureUnicodeCardSurfaces(); err != nil {
 		return err
 	}
 	if _, err := d.db.Exec(`CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(lower(email))`); err != nil {
@@ -2295,7 +2313,7 @@ func createOccurrences(q sqlReadWriter, values []any) error {
 func ensureCard(q sqlReadWriter, userID int64, lang, surface, lemma, pos string) (int64, error) {
 	surfaceNorm := NormalizeCardSurface(surface)
 	if surfaceNorm == "" {
-		surfaceNorm = strings.ToLower(lemma)
+		surfaceNorm = NormalizeCardSurface(lemma)
 	}
 	if _, err := q.Exec(
 		`INSERT OR IGNORE INTO cards (user_id, lang, surface_norm, lemma, pos, mwe_id) VALUES (?, ?, ?, ?, ?, NULL)`,
@@ -2368,7 +2386,7 @@ func (d *DB) CreateDeckWithSentencesOptions(userID int64, title, lang string, is
 			}
 			surfaceNorm := NormalizeCardSurface(token.Form)
 			if surfaceNorm == "" {
-				surfaceNorm = strings.ToLower(token.Lemma)
+				surfaceNorm = NormalizeCardSurface(token.Lemma)
 			}
 			cardKeys[cardKey{surface: surfaceNorm, lemma: token.Lemma, pos: token.POS}] = struct{}{}
 		}
@@ -2531,14 +2549,14 @@ func (d *DB) ListPublicDecksForUser(userID int64) ([]PublicDeckSummary, error) {
 }
 
 // occurrenceSurfaceNormExpr returns a SQL expression yielding the normalized
-// surface of the occurrence aliased as occAlias: lower(surface), falling back
-// to lower(lemma) when the occurrence has no recorded surface. This mirrors
+// surface of the occurrence aliased as occAlias, falling back to the
+// normalized lemma when no surface was recorded. This mirrors
 // exactly how cards.surface_norm is seeded below, so it is THE join expression
 // for matching an occurrence to its surface-form card. Joining card to
 // occurrence on (lemma, pos) alone is wrong now that cards are
 // surface-specific: two inflections of one lemma are different cards.
 func occurrenceSurfaceNormExpr(occAlias string) string {
-	return `(CASE WHEN ` + occAlias + `.surface <> '' THEN lower(` + occAlias + `.surface) ELSE lower(` + occAlias + `.lemma) END)`
+	return `COALESCE(NULLIF(normalize_surface(` + occAlias + `.surface), ''), normalize_surface(` + occAlias + `.lemma))`
 }
 
 // SubscribeUserToPublicDeck records that the user has added an official deck
@@ -2586,7 +2604,7 @@ func (d *DB) SubscribeUserToPublicDeck(userID, deckID int64) error {
 	//    in the deck the user hasn't already marked known or ignored. A lemma
 	//    that appears under several surface forms (different inflections) seeds
 	//    one card per surface - surface-in-context is the alpha card identity.
-	//    surface_norm = lower(surface); occurrences with an empty surface fall
+	//    Occurrences with an empty normalized surface fall
 	//    back to the lemma so the card still has a stable axis. The unique index
 	//    on cards keeps this idempotent for users who re-subscribe. known/ignored
 	//    are still checked at (lemma, pos) sense scope - knowing a lemma
@@ -2594,7 +2612,7 @@ func (d *DB) SubscribeUserToPublicDeck(userID, deckID int64) error {
 	if _, err := tx.Exec(
 		`INSERT OR IGNORE INTO cards (user_id, lang, surface_norm, lemma, pos, mwe_id)
 		 SELECT DISTINCT ?, ?,
-		        CASE WHEN o.surface <> '' THEN lower(o.surface) ELSE lower(o.lemma) END,
+		        `+occurrenceSurfaceNormExpr("o")+`,
 		        o.lemma, o.pos, NULL
 		   FROM occurrence o
 		  WHERE o.deck_id = ?
@@ -3409,7 +3427,7 @@ func (d *DB) MarkLemmaIgnored(userID int64, lang, lemma, pos string) error {
 // order, so the search starts from decks and probes idx_occurrence_deck_lemma_pos
 // once per deck. With a plain JOIN it scans every user's occurrences instead,
 // inside ClearLemmaState's write transaction.
-const clearLemmaStateSurfacesSQL = `SELECT DISTINCT lower(o.surface)
+const clearLemmaStateSurfacesSQL = `SELECT DISTINCT normalize_surface(o.surface)
 		   FROM decks d
 		  CROSS JOIN occurrence o ON o.deck_id = d.id
 		  WHERE (d.user_id = ?
@@ -3419,7 +3437,7 @@ const clearLemmaStateSurfacesSQL = `SELECT DISTINCT lower(o.surface)
 		    AND o.lemma = ?
 		    AND o.pos = ?
 		    AND o.surface <> ''
-		  ORDER BY lower(o.surface) ASC`
+		  ORDER BY normalize_surface(o.surface) ASC`
 
 // ClearLemmaState removes the given (lemma, pos) from both the known and
 // ignored lists for a user, returning the lemma to the neutral / unknown
@@ -4575,15 +4593,14 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 		status  string
 		lang    string
 		surface string
-		form    string
 		lemma   string
 		pos     string
 	)
 	if err := tx.QueryRow(
-		`SELECT status, lang, surface, lower(trim(surface)), proposed_lemma, proposed_pos
+		`SELECT status, lang, surface, proposed_lemma, proposed_pos
 		   FROM parse_feedback WHERE id = ?`,
 		feedbackID,
-	).Scan(&status, &lang, &surface, &form, &lemma, &pos); err != nil {
+	).Scan(&status, &lang, &surface, &lemma, &pos); err != nil {
 		return false, err
 	}
 	if status != FeedbackStatusAccepted {
@@ -4647,7 +4664,7 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 			SELECT 1 FROM gold_candidates
 			 WHERE lang = ? AND surface = ? AND lemma = ? AND pos = ?
 		)`,
-		lang, form, lemma, pos,
+		lang, NormalizeCardSurface(surface), lemma, pos,
 	).Scan(&goldCandidateAffected); err != nil {
 		return false, err
 	}
@@ -4678,7 +4695,7 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 // Accepting and retracting share it: a retraction that spelled the key any other
 // way (SQL lower() leaves Ä/Ö/Õ/Ü alone) would leave the correction live.
 func overrideKey(surface, proposedLemma, proposedPOS, feedbackLang string) (form, lemma, pos, lang string) {
-	return strings.ToLower(strings.TrimSpace(surface)),
+	return NormalizeCardSurface(surface),
 		strings.TrimSpace(proposedLemma),
 		strings.TrimSpace(proposedPOS),
 		strings.TrimSpace(feedbackLang)
@@ -4931,7 +4948,7 @@ func maybePromoteGoldCandidate(tx *sql.Tx, lang, form, lemma, pos, feats string)
 	if err := tx.QueryRow(
 		`SELECT COUNT(DISTINCT user_id)
 		   FROM parse_feedback
-		  WHERE lang = ? AND lower(surface) = ? AND proposed_lemma = ? AND proposed_pos = ?
+		  WHERE lang = ? AND normalize_surface(surface) = ? AND proposed_lemma = ? AND proposed_pos = ?
 		    AND status = 'accepted'`,
 		lang, form, lemma, pos,
 	).Scan(&supporters); err != nil {
@@ -4968,7 +4985,7 @@ func (d *DB) ReplaceGoldSurfaces(lang string, rows []GoldSurface) error {
 	}
 	defer stmt.Close()
 	for _, row := range rows {
-		if _, err := stmt.Exec(lang, strings.ToLower(row.Surface), row.Lemma, row.POS, row.CaseCount); err != nil {
+		if _, err := stmt.Exec(lang, NormalizeCardSurface(row.Surface), row.Lemma, row.POS, row.CaseCount); err != nil {
 			return err
 		}
 	}
@@ -5496,6 +5513,45 @@ func (d *DB) ensureLangScopedCardsTable() error {
 	return tx.Commit()
 }
 
+// Older subscriptions used SQLite lower() for the stored key. Change the
+// partial index name once so opening a current database never scans all cards.
+// If both spellings already have progress, retain both IDs and histories.
+// The unique index keeps future writes on the canonical card.
+func (d *DB) ensureUnicodeCardSurfaces() error {
+	var current bool
+	if err := d.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_cards_user_lang_normalized_surface_lemma_pos')
+		AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_cards_user_lang_surface_lemma_pos_null_mwe')`).Scan(&current); err != nil || current {
+		return err
+	}
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_cards_user_lang_normalized_surface_lemma_pos
+		ON cards(user_id, lang, surface_norm, lemma, pos) WHERE mwe_id IS NULL`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE OR IGNORE cards SET surface_norm = normalize_surface(surface_norm)
+		WHERE mwe_id IS NULL AND surface_norm <> normalize_surface(surface_norm)`); err != nil {
+		return err
+	}
+	var collisions int
+	if err := tx.QueryRow(`SELECT count(*) FROM cards WHERE mwe_id IS NULL AND surface_norm <> normalize_surface(surface_norm)`).Scan(&collisions); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DROP INDEX IF EXISTS idx_cards_user_lang_surface_lemma_pos_null_mwe`); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if collisions > 0 {
+		log.Printf("warning: retained %d legacy cards with conflicting normalized surfaces to preserve review history", collisions)
+	}
+	return nil
+}
+
 // ensureSurfaceScopedCardsTable migrates the review-card identity from
 // (user_id, lang, lemma, pos) to (user_id, lang, surface_norm, lemma, pos):
 // the normalized surface form the learner encountered joins the key while
@@ -5561,7 +5617,7 @@ func (d *DB) ensureSurfaceScopedCardsTable() error {
 	// Backfill surface_norm from the most frequent occurrence surface for this
 	// card's (lang, lemma, pos) across decks the user owns or is subscribed to.
 	// Ties break on the lexicographically smallest surface for determinism.
-	// Fallback: lower(lemma) when the card has no matching occurrence surface.
+	// Fall back to the normalized lemma when no matching surface exists.
 	// MWE cards (mwe_id NOT NULL) always get surface_norm=''.
 	//
 	// ORDER BY id ASC + INSERT OR IGNORE means that, in the impossible event two
@@ -5573,7 +5629,7 @@ func (d *DB) ensureSurfaceScopedCardsTable() error {
 		       CASE
 		         WHEN c.mwe_id IS NOT NULL THEN ''
 		         ELSE COALESCE((
-		           SELECT lower(o.surface)
+		           SELECT normalize_surface(o.surface)
 		             FROM occurrence o
 		             JOIN decks d ON d.id = o.deck_id
 		            WHERE (d.user_id = c.user_id
@@ -5583,10 +5639,10 @@ func (d *DB) ensureSurfaceScopedCardsTable() error {
 		              AND o.lemma = c.lemma
 		              AND o.pos = c.pos
 		              AND o.surface <> ''
-		            GROUP BY lower(o.surface)
-		            ORDER BY COUNT(*) DESC, lower(o.surface) ASC
+		            GROUP BY normalize_surface(o.surface)
+		            ORDER BY COUNT(*) DESC, normalize_surface(o.surface) ASC
 		            LIMIT 1
-		         ), lower(c.lemma))
+		         ), normalize_surface(c.lemma))
 		       END,
 		       c.lemma, c.pos, c.mwe_id
 		  FROM cards c

@@ -176,8 +176,7 @@ func seedRandomReviewData(t *testing.T, db *DB, rnd *rand.Rand) (users, decks []
 	pick := func(options ...any) any { return options[rnd.Intn(len(options))] }
 
 	langs := []string{"FI", "ET"}
-	// Ä/Ö words included: SQLite lower() leaves those capitals alone, so such a
-	// card can miss its example. The two queries must at least miss alike.
+	// Include mixed-case Ä/Ö words so both queries have to find their examples.
 	lemmas := []string{"olla", "talo", "äiti", "öljy", "koira", "kuusi", "vesi", "yö"}
 	poses := []string{"NOUN", "VERB"}
 	word := func() (string, string) { return lemmas[rnd.Intn(len(lemmas))], poses[rnd.Intn(len(poses))] }
@@ -381,7 +380,7 @@ func mustInt(t *testing.T, fn func(int64) (int, error), userID int64) int {
 }
 
 // recorder opens SQLite connections that keep the queries sent through them and
-// count calls to lower(), which the review queries make once for each
+// count calls to normalize_surface(), which the review queries make once for each
 // occurrence of a word they look at.
 type recorder struct {
 	dsn        string
@@ -407,9 +406,9 @@ func (r *recorder) Connect(context.Context) (driver.Conn, error) {
 		return nil, err
 	}
 	c := conn.(*sqlite3.SQLiteConn)
-	return recordingConn{c, r}, c.RegisterFunc("lower", func(s string) string {
+	return recordingConn{c, r}, c.RegisterFunc("normalize_surface", func(s string) string {
 		r.lowerCalls++
-		return strings.ToLower(s)
+		return NormalizeCardSurface(s)
 	}, true)
 }
 

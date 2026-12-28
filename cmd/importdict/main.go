@@ -13,8 +13,8 @@
 //   - lemmas: INSERT OR REPLACE (re-running updates glosses to latest kaikki.org data)
 //   - forms:  INSERT OR IGNORE  (first-imported form wins; use -reimport to start fresh)
 //
-// Finnish possessive forms (tagged "possessive" in kaikki.org) are skipped.
-// They are resolved at enrichment time via suffix stripping (see internal/store/dict.go).
+// Kaikki table metadata, captions, and possessive-tagged forms are skipped.
+// Finnish possessives are resolved by suffix stripping in internal/store/dict.go.
 package main
 
 import (
@@ -190,11 +190,18 @@ type kaikkiEntry struct {
 	} `json:"forms"`
 }
 
-// hasPossessiveTag reports whether any tag in the slice is "possessive".
-// kaikki.org marks Finnish possessive suffix forms with this tag.
-func hasPossessiveTag(tags []string) bool {
+// Kaikki mixes table metadata and captions with inflections. The Finnish
+// captions can carry ordinary grammatical tags (e.g. "comitative"), so match
+// those exactly rather than filtering real multiword forms or abbreviations.
+func skipKaikkiForm(form string, tags []string) bool {
+	switch form {
+	case "See the possessive forms below.",
+		"Regularly derivable colloquial forms (e.g. through omission of final consonants) are not listed.":
+		return true
+	}
 	for _, t := range tags {
-		if t == "possessive" {
+		switch t {
+		case "possessive", "table-tags", "inflection-template", "class":
 			return true
 		}
 	}
@@ -354,7 +361,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("import: %v", err)
 		}
-		log.Printf("Import complete: %d entries processed (%d possessive forms skipped) for %s", count, skipped, dbLang)
+		log.Printf("Import complete: %d entries processed (%d possessive forms or table notes skipped) for %s", count, skipped, dbLang)
 	}
 
 	// Apply custom gloss overrides if provided.
@@ -456,7 +463,7 @@ func recordImportMetadata(db *sql.DB, dbLang string, metadata importMetadata, ro
 }
 
 // importJSONL streams the JSONL reader and inserts lemmas + forms into the DB.
-// Returns (entriesProcessed, possessiveFormsSkipped, error).
+// Returns (entriesProcessed, formsSkipped, error).
 func importJSONL(db *sql.DB, r io.Reader, dbLang string, source importSourceConfig) (int, int, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 4*1024*1024), 4*1024*1024) // 4MB line buffer
@@ -604,12 +611,12 @@ func importJSONL(db *sql.DB, r io.Reader, dbLang string, source importSourceConf
 		lemmaFeats := withReflex("", entry.Word, pos)
 		stmtForm.Exec(entry.Word, entry.Word, pos, dbLang, source.Name, source.Priority, lemmaFeats)
 
-		// Insert inflected forms, skipping possessive-tagged forms.
+		// Insert inflected forms, excluding table notes and possessives.
 		for _, f := range entry.Forms {
 			if f.Form == "" || f.Form == "-" || f.Form == entry.Word {
 				continue
 			}
-			if hasPossessiveTag(f.Tags) {
+			if skipKaikkiForm(f.Form, f.Tags) {
 				skipped++
 				continue
 			}
@@ -716,7 +723,7 @@ func backfillFeatsJSONL(db *sql.DB, r io.Reader, dbLang string) (int, int, error
 			if f.Form == "" || f.Form == "-" || f.Form == entry.Word {
 				continue
 			}
-			if hasPossessiveTag(f.Tags) {
+			if skipKaikkiForm(f.Form, f.Tags) {
 				continue
 			}
 			feats := withReflex(kaikkiTagsToFeats(f.Tags, pos), entry.Word, pos)
