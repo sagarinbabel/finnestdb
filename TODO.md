@@ -290,6 +290,10 @@ database and synthetic learners.
   clears vocabulary across account changes and prevents a cached deck from
   appearing on Back after sign-out in another tab. The two-tab Chromium
   check confirmed a real page-cache restoration with private content hidden.
+  A second check in [#341](https://github.com/sagarinbabel/finnestdb/pull/341)
+  switched real disposable accounts with Review, Inspect and a draft correction
+  open in three tabs. All three cleared the previous learner’s data, including
+  the browser’s saved copy of the signed-in parse.
 - **STATE-1** — [#337](https://github.com/sagarinbabel/finnestdb/pull/337)
   protects deck saves and ratings on retry and honors a zero daily limit.
   [#338](https://github.com/sagarinbabel/finnestdb/pull/338) covers repeated

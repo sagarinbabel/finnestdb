@@ -118,13 +118,12 @@ test('nothing can be done to the next card before the answer is saved', async ({
 
 test('a double click answers one card when the next one shows at once', async ({ page }) => {
   const server = await openReview(page);
-  const box = (await good(page).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.up();
+  // The card can scroll to the top between clicks. Target the actual
+  // button both times, even on a short screen or after a font change.
+  await good(page).click();
+  await expect(word(page)).toHaveText('sana2');
   await expect(good(page)).toBeEnabled(); // saved already: a fast line
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
+  await good(page).click();
   await page.waitForTimeout(600);
   expect(server.saved).toEqual(['1 good']);
   await expect(word(page)).toHaveText('sana2');

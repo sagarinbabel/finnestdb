@@ -479,7 +479,9 @@ and preserve the current database first.
    deleted deck or mismatched learner returns 409. Refresh before continuing.
 4. Test with disposable learners in both languages. Drop the reply after a
    successful save and rating. Retry and confirm one deck, one History entry
-   and one rating. Check Back after sign-out in another tab, unchecked
+   and one rating. Change logins with a draft correction, Inspect results
+   and a review card open. Check that the old text leaves all three views
+   and browser storage. Check Back after sign-out in another tab, unchecked
    Anki children, zero new cards with a due review, both correction undo
    orders and single and bulk History deletion after acceptance.
 5. If an old undo record is incomplete or refers to itself, the server

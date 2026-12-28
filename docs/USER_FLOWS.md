@@ -744,10 +744,12 @@ losing today.
 
 ## Privacy posture (visible UX)
 
-Signing out clears the vocabulary list and deck content. Replies from the
-old session cannot refill the next learner's list. A signed-in page restored
-from the browser's Back cache reloads before displaying private work. Save
-drafts first because navigation can discard unsent edits.
+Changing accounts or signing out clears vocabulary, deck content, Review,
+correction drafts and signed-in Inspect text, including the browser's saved
+parse. Replies from the former session cannot refill those views. Anonymous
+demo text can still follow the learner through sign-in. A signed-in page
+restored from the browser's Back cache reloads before displaying private
+work. Save drafts first because navigation can discard unsent edits.
 
 A rapid double click removes only the chosen known word. In Anki, selecting
 a parent and clearing a child keeps the parent's own notes and the other
