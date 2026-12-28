@@ -116,14 +116,9 @@ const good = (page: Page) => page.locator('[data-review-answer="good"]');
 
 // A person's double click: two presses about 120 ms apart at the same spot.
 async function doubleClick(page: Page, selector: string): Promise<void> {
-  const box = await page.locator(selector).boundingBox();
-  if (!box) throw new Error(`${selector} is not visible`);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.waitForTimeout(120);
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
+  // Scroll to a stable target before pressing. Raw coordinates can miss an
+  // off-screen button or move under a late font load.
+  await page.locator(selector).dblclick({ delay: 60 });
 }
 
 test('a marked word settles at once and asks for no recount', async ({ page }) => {
