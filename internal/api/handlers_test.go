@@ -1708,6 +1708,32 @@ func TestHandleLoginRejectsExistingAccountWithoutPassword(t *testing.T) {
 	}
 }
 
+func TestHistoryLoginMarkerIsSeparateFromAuthentication(t *testing.T) {
+	api := newTestAPI(t)
+	mux := newTestMux(t, api)
+	cookies := loginAndReturnCookies(t, mux, "history-marker@example.com")
+	var token, marker *http.Cookie
+	for _, c := range cookies {
+		switch c.Name {
+		case "session_token":
+			token = c
+		case "history_view":
+			marker = c
+		}
+	}
+	if token == nil || !token.HttpOnly || marker == nil || marker.HttpOnly ||
+		marker.Value == "" || token.Value == marker.Value || token.MaxAge != marker.MaxAge {
+		t.Fatal("tabs need an independent change marker, never the session credential")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/parse/sessions", nil)
+	req.AddCookie(marker)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("marker alone returned status %d, want unauthorized", rec.Code)
+	}
+}
+
 func TestHandleLogoutClearsSessionCookieAndDropsAuth(t *testing.T) {
 	api := newTestAPI(t)
 	mux := newTestMux(t, api)
@@ -1724,10 +1750,17 @@ func TestHandleLogoutClearsSessionCookieAndDropsAuth(t *testing.T) {
 	}
 
 	var clearing *http.Cookie
+	markerCleared := false
 	for _, c := range logoutRec.Result().Cookies() {
+		if c.Name == "history_view" && c.MaxAge < 0 && c.Value == "" {
+			markerCleared = true
+		}
 		if c.Name == "session_token" {
 			clearing = c
 		}
+	}
+	if !markerCleared {
+		t.Fatal("logout must invalidate previews in other tabs")
 	}
 	if clearing == nil {
 		t.Fatal("expected logout response to set the session_token cookie")
@@ -5025,7 +5058,23 @@ func TestHandleParseSessionsBulkDelete(t *testing.T) {
 		}
 	}
 
+	// Another tab has signed in since the list was displayed. A stale
+	// confirmation must never delete the new learner's unseen sessions.
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		stale := httptest.NewRequest(method, "/api/parse/sessions", nil)
+		for _, cookie := range cookies {
+			stale.AddCookie(cookie)
+		}
+		stale.Header.Set("X-History-Owner", strconv.FormatInt(user.ID+1, 10))
+		blocked := httptest.NewRecorder()
+		mux.ServeHTTP(blocked, stale)
+		if blocked.Code != http.StatusConflict {
+			t.Fatalf("changed learner %s: got %d, want conflict", method, blocked.Code)
+		}
+	}
+
 	req := httptest.NewRequest(http.MethodDelete, "/api/parse/sessions", nil)
+	req.Header.Set("X-History-Owner", strconv.FormatInt(user.ID, 10))
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
 	}

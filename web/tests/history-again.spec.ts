@@ -34,8 +34,10 @@ class Server {
   held: Array<() => Promise<void>> = [];
   asked = 0;
   deleted: string[] = [];
+  owners: Array<string | undefined> = [];
 
   async start(page: Page): Promise<void> {
+    await page.context().addCookies([{ name: 'history_view', value: 'first', url: 'http://127.0.0.1:8081/' }]);
     await page.route('**/api/me*', route => json(route, {
       authenticated: !!this.user, user: this.user && { ...this.user, is_admin: false },
       dashboard: this.user && { known_count: 0, due_count: 0, new_capacity_today: 0, decks: [] },
@@ -47,6 +49,7 @@ class Server {
       return json(route, { authenticated: true, user: this.user });
     });
     await page.route('**/api/parse/sessions**', async route => {
+      this.owners.push(route.request().headers()['x-history-owner']);
       const one = route.request().url().match(/sessions\/(\d+)$/);
       const id = this.user?.id ?? 0;
       if (route.request().method() === 'DELETE') {
@@ -150,20 +153,23 @@ test('an empty list is not shown again as an answer before the server has replie
 for (const all of [false, true]) {
   test(`a list asked for before ${all ? 'everything' : 'one text'} was deleted does not bring it back`, async ({ page }) => {
     const server = await openHistory(page);
+    // An earlier response is still in flight, but the newer list is confirmed.
+    await openAgain(page, server);
+    await openAgain(page, server);
+    await server.held[1]();
     await (all ? page.locator('#history-delete-all') : deleteButton(page, 11)).click();
     await expect(page.locator('#dialog-modal')).toBeVisible();
-    // With the question still open the learner leaves and returns (browser Back and Forward).
-    await openAgain(page, server);
     await page.locator('#dialog-modal-confirm').click();
     await expect.poll(() => server.deleted).toEqual([all ? 'all' : '11']);
-    await server.waitHeld(2);
+    await server.waitHeld(3);
+    expect(server.owners).toEqual(['1', '1', '1', '1', '1']);
 
     const left = all ? [] : ['Koira nukkuu.'];
     await expect(titles(page)).toHaveText(left);
     await server.held[0]();
     await page.waitForTimeout(200);
     await expect(titles(page)).toHaveText(left);
-    await server.held[1]();
+    await server.held[2]();
     if (all) await expect(page.locator('#history-empty')).toBeVisible();
     else await expect(deleteButton(page, 12)).toBeEnabled();
     await expect(titles(page)).toHaveText(left);
@@ -191,9 +197,55 @@ for (const fail of [500, 'no network'] as const) {
     await server.held[0]();
     await expect(page.locator('#toast-container')).toContainText(fail === 500 ? 'Database error' : /fetch/i);
     await expect(titles(page)).toHaveText(['Kissa juoksee.', 'Koira nukkuu.']);
+    await expect(deleteButton(page, 11)).toBeDisabled();
+    await expect(page.locator('#history-delete-all')).toBeDisabled();
+    server.fail = null;
+    await openAgain(page, server);
+    await server.held[1]();
     await expect(deleteButton(page, 11)).toBeEnabled();
   });
+
+  test(`a different login never sees a preview while waiting or after ${fail}`, async ({ page }) => {
+    const server = await openHistory(page);
+    server.user = bob;
+    server.fail = fail;
+    const other = await page.context().newPage();
+    await other.goto('/');
+    await other.evaluate(() => { document.cookie = 'history_view=second; path=/'; });
+    await openAgain(page, server);
+    await expect(titles(page)).toHaveCount(0);
+    await expect(page.locator('#history-delete-all')).toBeDisabled();
+    await server.held[0]();
+    await expect(page.locator('#history-list')).toContainText('Could not load');
+    await expect(titles(page)).toHaveCount(0);
+    await expect(page.locator('#history-delete-all')).toBeDisabled();
+  });
 }
+
+test('a change during confirmation cancels deletion and invalidates the title', async ({ page }) => {
+  const server = await openHistory(page);
+  await deleteButton(page, 11).click();
+  await expect(page.locator('#dialog-modal')).toBeVisible();
+  server.user = bob;
+  await page.evaluate(() => {
+    document.cookie = 'history_view=second; path=/';
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.locator('#dialog-modal')).toBeHidden();
+  await expect(titles(page)).toHaveCount(0);
+  expect(server.deleted).toEqual([]);
+});
+
+test('a reply from an old login is ignored even before the next account check', async ({ page }) => {
+  const server = await openHistory(page);
+  await openAgain(page, server);
+  await page.evaluate(() => { document.cookie = 'history_view=second; path=/'; });
+  const reply = page.waitForResponse('**/api/parse/sessions');
+  await server.held[0]();
+  await (await reply).finished();
+  await expect(titles(page)).toHaveCount(0);
+  await expect(page.locator('#history-delete-all')).toBeDisabled();
+});
 
 test('when the session has ended the list goes away', async ({ page }) => {
   const server = await openHistory(page);

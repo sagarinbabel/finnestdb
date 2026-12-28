@@ -1222,7 +1222,6 @@ function renderRoute() {
     if (route === '/inspect')
         renderInspectColdStart();
     if (route === '/history') {
-        renderHistoryPage();
         void loadParseSessions();
     }
     if (route === '/decks' || route === '/decks/official') {
@@ -1755,7 +1754,7 @@ function formatHistoryDate(value) {
         minute: '2-digit',
     });
 }
-function renderHistoryPage() {
+function renderHistoryPage(failed = false) {
     const list = document.getElementById('history-list');
     const empty = document.getElementById('history-empty');
     const deleteAll = document.getElementById('history-delete-all');
@@ -1763,13 +1762,15 @@ function renderHistoryPage() {
         return;
     if (!state.parseSessionsLoaded) {
         empty.classList.add('hidden');
-        list.innerHTML = '<p class="empty-state">Loading parse history...</p>';
+        list.innerHTML = failed
+            ? '<p class="empty-state">Could not load parse history. Reload to try again.</p>'
+            : '<p class="empty-state">Loading parse history...</p>';
         if (deleteAll)
             deleteAll.disabled = true;
         return;
     }
     // A newer list is on its way and may move the rows: no deleting until it is in.
-    const waiting = parseSessionsShown < parseSessionsAsked;
+    const waiting = !historyFresh;
     const sessions = state.parseSessions;
     if (deleteAll)
         deleteAll.disabled = waiting || sessions.length === 0;
@@ -1798,102 +1799,127 @@ function renderHistoryPage() {
         </article>`;
     }).join('');
 }
-// The list stays on the page while a newer one is fetched, so replies can arrive
-// late: after a newer reply, a delete, or a change of learner.
-let parseSessionsAsked = 0; // requests started
-let parseSessionsShown = 0; // newest request answered; replies to older ones are dropped
-function dropLateParseSessions() {
-    parseSessionsShown = ++parseSessionsAsked;
+// A login change in another tab replaces this non-secret cookie. The session
+// itself stays HttpOnly. Without a marker (e.g. an older login), wait for GET.
+function historyView() {
+    return document.cookie.match(/(?:^|; *)history_view=([^;]+)/)?.[1] || '';
 }
+let historyLogin = null;
+let historyRequest = 0;
+let historyFresh = false;
+let historyDeleting = false;
+let historyDialog = null;
 function forgetParseSessions() {
-    dropLateParseSessions();
+    ++historyRequest;
+    if (historyDialog && historyDialog === activeDialog)
+        historyDialog.cancel();
+    historyLogin = null;
+    historyDeleting = historyFresh = false;
     state.parseSessions = [];
     state.parseSessionsLoaded = false;
-}
-async function loadParseSessions() {
-    const asked = ++parseSessionsAsked;
-    // "No parse sessions" may be out of date by now: only a list is worth keeping.
-    if (state.parseSessions.length === 0)
-        state.parseSessionsLoaded = false;
     renderHistoryPage();
-    let failure = '';
+}
+function checkHistoryLogin() {
+    if (historyLogin === null || historyLogin === historyView())
+        return true;
+    forgetParseSessions();
+    renderHistoryPage(true);
+    return false;
+}
+window.cookieStore?.addEventListener('change', checkHistoryLogin);
+window.addEventListener('pageshow', checkHistoryLogin);
+window.addEventListener('focus', checkHistoryLogin);
+document.addEventListener('visibilitychange', checkHistoryLogin);
+async function loadParseSessions() {
+    const owner = state.user?.id;
+    const login = historyView();
+    if (historyDeleting && login === historyLogin)
+        return;
+    if (!owner || !login || login !== historyLogin)
+        forgetParseSessions();
+    if (!owner)
+        return;
+    if (historyDialog && historyDialog === activeDialog)
+        historyDialog.cancel();
+    const asked = ++historyRequest;
+    historyLogin = login;
+    historyFresh = false;
+    // A cached empty list may already be out of date after a new parse.
+    state.parseSessionsLoaded = state.parseSessions.length > 0;
+    renderHistoryPage();
+    let denied = false;
     try {
-        const resp = await fetch('/api/parse/sessions', { credentials: 'same-origin' });
-        if (resp.status === 401 && asked >= parseSessionsShown)
-            state.parseSessions = []; // the session ended
+        const resp = await fetch('/api/parse/sessions', {
+            credentials: 'same-origin',
+            headers: { 'X-History-Owner': String(owner) },
+        });
+        denied = resp.status === 401 || resp.status === 403 || resp.status === 409;
         if (!resp.ok)
             throw new Error(await resp.text() || 'Failed to load parse history');
         const data = await resp.json();
-        if (asked < parseSessionsShown)
+        if (asked !== historyRequest || !checkHistoryLogin())
             return;
         state.parseSessions = data.sessions || [];
+        state.parseSessionsLoaded = historyFresh = true;
+        renderHistoryPage();
     }
     catch (err) {
-        if (asked < parseSessionsShown)
+        if (asked !== historyRequest || !checkHistoryLogin())
             return;
-        failure = err.message || 'Failed to load parse history.';
+        if (denied)
+            forgetParseSessions();
+        renderHistoryPage(true);
+        showToast(err.message || 'Failed to load parse history.', 'error');
     }
-    parseSessionsShown = asked;
-    state.parseSessionsLoaded = true;
-    renderHistoryPage();
-    if (failure)
-        showToast(failure, 'error');
 }
 async function deleteParseSession(id) {
+    const owner = state.user?.id;
+    if (!owner || !historyFresh || !checkHistoryLogin())
+        return;
+    const count = state.parseSessions.length;
     const item = state.parseSessions.find(s => s.id === id);
-    const confirmed = await showConfirm({
-        title: 'Delete parse session?',
+    if (!count || (id !== undefined && !item))
+        return;
+    const asked = historyRequest;
+    const question = showConfirm({
+        title: item ? 'Delete parse session?' : 'Delete all parse history?',
         message: item
             ? `Delete this retained ${languageName(item.lang)} parse${item.title ? `, “${item.title}”` : ''}? Linked decks stay, but feedback tied to this parse is removed.`
-            : 'Delete this retained parse? Linked decks stay, but feedback tied to this parse is removed.',
-        confirmLabel: 'Delete',
+            : `Delete ${count.toLocaleString()} retained parse session${count === 1 ? '' : 's'}? Linked decks stay, but feedback tied to these parses is removed.`,
+        confirmLabel: item ? 'Delete' : 'Delete all',
         danger: true,
     });
-    if (!confirmed)
+    historyDialog = activeDialog;
+    const confirmed = await question;
+    historyDialog = null;
+    if (!confirmed || asked !== historyRequest || !checkHistoryLogin())
         return;
+    historyDeleting = true;
+    historyFresh = false;
+    renderHistoryPage();
     try {
-        const resp = await fetch(`/api/parse/sessions/${id}`, {
+        const resp = await fetch(item ? `/api/parse/sessions/${item.id}` : '/api/parse/sessions', {
             method: 'DELETE',
             credentials: 'same-origin',
+            headers: { 'X-History-Owner': String(owner) },
         });
         if (!resp.ok)
             throw new Error(await resp.text() || 'Delete failed');
-        showToast('Parse session deleted.', 'success');
-        dropLateParseSessions();
-        state.parseSessions = state.parseSessions.filter(s => s.id !== id);
+        if (asked !== historyRequest || !checkHistoryLogin())
+            return;
+        showToast(item ? 'Parse session deleted.' : 'Parse history deleted.', 'success');
+        state.parseSessions = item ? state.parseSessions.filter(s => s.id !== item.id) : [];
+        historyDeleting = false;
         await loadParseSessions();
     }
     catch (err) {
-        showToast(err.message || 'Failed to delete parse session.', 'error');
-    }
-}
-async function deleteAllParseSessions() {
-    const count = state.parseSessions.length;
-    if (count === 0) {
-        showToast('No retained parse sessions to delete.', 'info');
-        return;
-    }
-    const confirmed = await showConfirm({
-        title: 'Delete all parse history?',
-        message: `Delete ${count.toLocaleString()} retained parse session${count === 1 ? '' : 's'}? Linked decks stay, but feedback tied to these parses is removed.`,
-        confirmLabel: 'Delete all',
-        danger: true,
-    });
-    if (!confirmed)
-        return;
-    try {
-        const resp = await fetch('/api/parse/sessions', {
-            method: 'DELETE',
-            credentials: 'same-origin',
-        });
-        if (!resp.ok)
-            throw new Error(await resp.text() || 'Delete failed');
-        showToast('Parse history deleted.', 'success');
+        if (asked !== historyRequest)
+            return;
+        // A lost response may have already deleted the text. Do not retry
+        // against the old list or offer a second destructive action.
         forgetParseSessions();
-        await loadParseSessions();
-    }
-    catch (err) {
-        showToast(err.message || 'Failed to delete parse history.', 'error');
+        renderHistoryPage(true);
+        showToast(err.message || 'Delete failed.', 'error');
     }
 }
 let lastMark = { key: '', at: 0 };
@@ -7974,7 +8000,7 @@ function initHistoryPage() {
             void deleteParseSession(id);
     });
     document.getElementById('history-delete-all')?.addEventListener('click', () => {
-        void deleteAllParseSessions();
+        void deleteParseSession();
     });
 }
 function initVocabFileImport() {
