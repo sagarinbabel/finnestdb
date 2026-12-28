@@ -402,7 +402,7 @@ test('a mark after the session ended says so, and the next page with counts lead
   await expect(page.locator('#signin-page')).toHaveClass(/active/);
 });
 
-test('a recount that says the session ended takes the word buttons away', async ({ page }) => {
+test('a recount that says the session ended discards the signed-in text and word buttons', async ({ page }) => {
   const me = await stubMe(page);
   await openWords(page);
   await knownButton(page, 'kissa').click();
@@ -414,12 +414,15 @@ test('a recount that says the session ended takes the word buttons away', async 
   await go(page, '#/results');
   await expect(knownButton(page, 'koira')).toBeVisible();
   await me.release();
-  // Results stay readable signed out, but a mark could no longer be saved.
+  // Signed-in source text belongs to the ended login, even in a hidden view.
   await expect(page.locator('#word-table-body .word-pill-known')).toHaveCount(0);
-  await expect(page.locator('#word-table-body tr', { hasText: 'koira' })).toBeVisible();
+  await expect(page.locator('#word-table-body')).toBeEmpty();
+  await expect(page.locator('#read-text')).toBeEmpty();
+  await expect(page.locator('#inspect-text')).toHaveValue('');
+  expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toBeNull();
 });
 
-test('a recount that says the session ended takes the buttons out of the open reading popover', async ({ page }) => {
+test('a recount that says the session ended discards the open reading popover and its word', async ({ page }) => {
   const me = await stubMe(page);
   await openWords(page);
   await knownButton(page, 'kissa').click();
@@ -435,7 +438,9 @@ test('a recount that says the session ended takes the buttons out of the open re
   await expect(popover.locator('[data-read-action="known"]')).toBeVisible();
   await me.release();
   await expect(popover.locator('[data-read-action]')).toHaveCount(0);
-  await expect(popover).toContainText('Create an account');
+  await expect(popover).toBeHidden();
+  await expect(page.locator('#read-popover-body')).toBeEmpty();
+  await expect(page.locator('#read-text')).toBeEmpty();
 });
 
 test('a recount that lands in the review leaves the card, the deck filter and the focus alone', async ({ page }) => {

@@ -1088,7 +1088,14 @@ function applyMeResponse(data: MeResponse): void {
     updateInspectLede();
     renderDashboard();
     // The old list was discarded. Reopen this view for the new account.
-    if (switched && (currentRoute() === '/vocab' || DECK_DETAIL_RE.test(currentRoute()))) renderRoute();
+    if (switched) reopenLearnerView();
+}
+
+function reopenLearnerView(): void {
+    const route = currentRoute();
+    // History owns its own freshness check. Reopening it here would duplicate
+    // the request already made while the replacement identity was on its way.
+    if (['/vocab', '/review', '/results', '/inspect'].includes(route) || DECK_DETAIL_RE.test(route)) renderRoute();
 }
 
 // ── Language settings ──────────────────────────────────────────────────────
@@ -1466,6 +1473,7 @@ function sameLearner(session: number): boolean {
 
 function forgetLearnerLists(): void {
     ++learnerSession;
+    state.decks = [];
     state.knownWords = [];
     knownWordsLang = '';
     nextWordRemoval = 0;
@@ -1483,15 +1491,39 @@ function forgetLearnerLists(): void {
     lastDeck = null;
     state.currentDeckID = null;
     state.currentDeckCreatedAt = '';
-    if (state.currentContext === 'deck') {
-        state.formIndex.clear();
-        state.currentResults = null;
-        state.currentTextPreview = '';
-        state.currentRow = null;
-        state.currentLemmaStates.clear();
-        state.currentContext = 'inspect';
-        clearResultsDom();
+    state.formIndex.clear();
+    state.currentResults = null;
+    state.currentTextPreview = '';
+    state.currentSourceText = '';
+    state.currentReadText = '';
+    state.currentContext = 'inspect';
+    state.currentParserMode = 'basic';
+    state.currentLemmaStates.clear();
+    state.pendingLemmaStates.clear();
+    state.ambiguityBySurface.clear();
+    state.ambiguityExpanded.clear();
+    state.selectedSenses.clear();
+    state.ambiguityKnownPending.clear();
+    state.resultsEpub = null;
+    state.epubChapterCache.clear();
+    state.activeChapterIdx = null;
+    closeCorrectionModal();
+    closeReadPopover();
+    clearPendingDeck();
+    try { sessionStorage.removeItem(LAST_PARSE_KEY); } catch {}
+    clearResultsDom();
+    renderChapterNav();
+    renderResultsSaveState();
+    renderResultsExport(null, 'inspect');
+    for (const id of ['inspect-form', 'parse-form', 'landing-form', 'results-save-form']) {
+        document.querySelector<HTMLFormElement>(`#${id}`)?.reset();
     }
+    ++newestCardRequest;
+    state.currentReviewCard = null;
+    state.reviewDeckFilter = '';
+    cardAhead = answeredCard = null;
+    nextCardAt = -Infinity;
+    renderReviewPage();
 }
 
 // Clears all signed-in client state and flips the UI back to the anonymous
@@ -1507,20 +1539,7 @@ function resetClientSessionState(): void {
     state.role = 'anon';
     state.learningLanguages = ['FI', 'ET'];
     state.activeLanguage = 'FI';
-    state.currentResults = null;
-    state.currentTextPreview = '';
-    state.currentSourceText = '';
-    state.currentReadText = '';
-    state.currentParserMode = 'basic';
-    state.currentContext = 'inspect';
-    state.currentRow = null;
-    state.currentLemmaStates.clear();
-    state.currentReviewCard = null;
-    state.reviewDeckFilter = '';
     forgetParseSessions();
-    clearPendingDeck();
-    try { sessionStorage.removeItem(LAST_PARSE_KEY); } catch {}
-    clearResultsDom();
     applyRoleVisibility();
 }
 
@@ -1559,6 +1578,8 @@ async function handleDeleteAccount(): Promise<void> {
 }
 
 function clearResultsDom(): void {
+    hidePortalTooltip();
+    portalTip?.replaceChildren();
     const tbody = document.getElementById('word-table-body');
     if (tbody) tbody.innerHTML = '';
     const setText = (id: string, text: string) => {
@@ -1571,6 +1592,10 @@ function clearResultsDom(): void {
     setText('results-parser', '');
     setText('results-created', '');
     setText('deck-comprehension', '');
+    for (const id of ['read-text', 'read-popover-body', 'coverage-reveal']) {
+        document.getElementById(id)?.replaceChildren();
+    }
+    clearReadingPage();
     document.getElementById('deck-comprehension')?.classList.add('hidden');
     const inspectInput  = document.getElementById('inspect-text') as HTMLTextAreaElement | null;
     const workbenchText = document.getElementById('parse-text')   as HTMLTextAreaElement | null;
@@ -1748,7 +1773,8 @@ function renderRoute(): void {
         // the user doesn't land on an empty page. If nothing is cached, send
         // them back to /inspect rather than leaving the shell empty.
         void (async () => {
-            if (!await restoreLastParse()) {
+            const session = learnerSession;
+            if (!await restoreLastParse() && sameLearner(session)) {
                 // Anonymous visitors can't reach /inspect (sign-in gated); send
                 // them back to the landing parse form instead.
                 window.location.hash = state.role === 'anon' ? '#/' : '#/inspect';
@@ -2330,7 +2356,12 @@ function checkLogin(): void {
     state.decks = [];
     state.dashboard = null;
     forgetLearnerLists();
-    void fetchMe(true);
+    const session = learnerSession;
+    void fetchMe(true).then(() => {
+        // A different learner reopens in applyMeResponse; a fresh login for
+        // the same learner must reopen Review and Inspect too.
+        if (sameLearner(session)) reopenLearnerView();
+    });
 }
 
 window.cookieStore?.addEventListener('change', checkLogin);
@@ -2436,6 +2467,7 @@ type LemmaStateUpdate = LemmaStateStatus | 'neutral';
 let lastMark = { key: '', at: 0 };
 
 async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: string, trigger: HTMLButtonElement): Promise<void> {
+    const session = learnerSession;
     const lang = state.currentResults?.lang;
     if (!lang) return;
 
@@ -2457,6 +2489,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
             credentials: 'same-origin',
             body: JSON.stringify(body),
         });
+        if (!sameLearner(session)) return;
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to update word');
         }
@@ -2474,9 +2507,11 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
                 : 'Word reset to unknown.';
         showToast(toastMsg, 'success');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err.message || 'Failed to update word.', 'error');
         trigger.disabled = false;
     } finally {
+        if (!sameLearner(session)) return;
         state.pendingLemmaStates.delete(stateKey);
         // Keep the table, Read view, and coverage reveal in step with the new
         // known-state, settling instantly rather than replaying the entrance
@@ -5121,21 +5156,26 @@ async function epubWithoutPictures(file: File): Promise<File> {
 // Upload an EPUB to /api/import/extract and return its parsed structure, or
 // null on failure (caller surfaces toast).
 async function uploadEpubForExtraction(file: File): Promise<ImportExtractResponse | null> {
+    const session = learnerSession;
     const form = new FormData();
     form.append('file', await epubWithoutPictures(file));
+    if (!sameLearner(session)) return null;
     try {
         const resp = await fetch('/api/import/extract', {
             method: 'POST',
             credentials: 'same-origin',
             body: form,
         });
+        if (!sameLearner(session)) return null;
         if (!resp.ok) {
             const msg = await resp.text();
+            if (!sameLearner(session)) return null;
             showToast(msg || 'Failed to extract EPUB.', 'error');
             return null;
         }
         return await resp.json() as ImportExtractResponse;
     } catch (err: any) {
+        if (!sameLearner(session)) return null;
         showToast(err?.message || 'EPUB upload failed.', 'error');
         return null;
     }
@@ -5272,6 +5312,7 @@ function renderChapterNav(): void {
 // /api/parse with the chapter text. Lang and parser mode are inherited from
 // the existing whole-book parse.
 async function selectChapter(idx: number): Promise<void> {
+    const session = learnerSession;
     const epub = state.resultsEpub;
     if (!epub) return;
     if (state.activeChapterIdx === idx && state.epubChapterCache.has(idx)) return;
@@ -5290,6 +5331,7 @@ async function selectChapter(idx: number): Promise<void> {
     state.activeChapterIdx = idx;
     renderChapterNav();
     await afterNextPaint();
+    if (!sameLearner(session)) return;
 
     const cached = state.epubChapterCache.get(idx);
     if (cached) {
@@ -5312,10 +5354,12 @@ async function selectChapter(idx: number): Promise<void> {
         });
         if (!resp.ok) throw new Error(await resp.text() || resp.statusText);
         const data: ParseResponse = await resp.json();
+        if (!sameLearner(session)) return;
         state.epubChapterCache.set(idx, data);
         const preview = idx === -1 ? epub.bookTitle : epub.chapters[idx].title;
         showResults(data, preview, state.currentParserMode, state.currentContext, readText);
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err?.message || 'Chapter parse failed.', 'error');
         const fallback = state.epubChapterCache.has(-1) ? -1 : null;
         state.activeChapterIdx = fallback;
@@ -5371,10 +5415,12 @@ async function loadFileIntoForm(
     file: File,
     gateInspectButton: boolean,
 ): Promise<void> {
+    const session = learnerSession;
     const lower = file.name.toLowerCase();
 
     if (lower.endsWith('.epub')) {
         const data = await uploadEpubForExtraction(file);
+        if (!sameLearner(session)) return;
         if (!data) return;
         const chaptersRaw = data.chapters ?? [];
         const chapters: LoadedEpubChapter[] = chaptersRaw.map(ch => ({
@@ -5417,10 +5463,12 @@ async function loadFileIntoForm(
     if (els.loadedEpub) clearLoadedEpub(els, gateInspectButton);
     try {
         const raw = await file.text();
+        if (!sameLearner(session)) return;
         els.text.value = raw.slice(0, MAX_CHARS);
         updateCharCount(els);
         maybeAutoSwitchFromIngest(els, gateInspectButton, 'file');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err?.message || 'Could not read file.', 'error');
     }
 }
@@ -5564,6 +5612,12 @@ function initInspectForm(): void {
     wireDragDrop(els, true);
 
     const form = document.getElementById('inspect-form') as HTMLFormElement | null;
+    const submit = document.getElementById('inspect-submit');
+    const label = submit?.textContent || '';
+    form?.addEventListener('reset', () => {
+        clearLoadedEpub(els, true);
+        if (submit) submit.textContent = label;
+    });
     form?.addEventListener('submit', async (e) => {
         e.preventDefault();
         await runParse(els, 'custom', 'inspect', 'inspect-submit');
@@ -5575,6 +5629,12 @@ function initInspectForm(): void {
 function initWorkbenchForm(): void {
     const els = getWorkbenchEls();
     if (!els) return;
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.btn-parse'));
+    const labels = buttons.map(button => button.textContent || '');
+    document.getElementById('parse-form')?.addEventListener('reset', () => {
+        clearLoadedEpub(els, false);
+        buttons.forEach((button, i) => { button.disabled = false; button.textContent = labels[i]; });
+    });
 
     els.text.addEventListener('input', () => {
         updateCharCount(els);
@@ -5647,6 +5707,8 @@ function isReadingPageShown(text = readingText): boolean {
 }
 
 function clearReadingPage(): void {
+    readingText = '';
+    document.getElementById('reading-title')!.textContent = '';
     document.getElementById('reading-text')!.innerHTML = '';
     document.getElementById('reading-note')!.textContent = '';
 }
@@ -5671,6 +5733,7 @@ async function runParse(
     context: ResultsContext,
     activeBtnId: string,
 ): Promise<void> {
+    const session = learnerSession;
     // EPUB scope is per-form: only THIS form's loaded book contributes to
     // the parse input. A book held in inspect won't be parsed when the user
     // hits Parse from the workbench, and vice versa.
@@ -5724,7 +5787,7 @@ async function runParse(
     const formRoute = currentRoute();
     const readingTimer = window.setTimeout(() => {
         // Not if they have left the form or last chose the Words tab.
-        if (context === 'inspect' && text.length >= READING_PAGE_MIN_CHARS
+        if (sameLearner(session) && context === 'inspect' && text.length >= READING_PAGE_MIN_CHARS
             && currentRoute() === formRoute && loadResultsTab() === 'read') {
             openReadingPage(text, quotedTitle(preview, lang));
         }
@@ -5749,6 +5812,7 @@ async function runParse(
             throw new Error(msg || resp.statusText);
         }
         const data: ParseResponse = await resp.json();
+        if (!sameLearner(session)) return;
         state.currentSourceText = text;
         if (epub) {
             state.resultsEpub = epub;
@@ -5771,10 +5835,12 @@ async function runParse(
         if (isReadingPageShown(text)) keepReadingPlace();
         showResults(data, preview, parserMode, context);
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         if (isReadingPageShown(text)) renderRoute(); // back to the form
         showToast(`Parse failed: ${err.message}`, 'error');
     } finally {
         clearTimeout(readingTimer);
+        if (!sameLearner(session)) return;
         if (!isReadingPageShown()) clearReadingPage();
         if (activeBtn) {
             activeBtn.disabled = false;
@@ -6528,6 +6594,7 @@ function wireAmbiguityControls(root: ParentNode, data: ParseResponse): void {
 // lemma-state endpoint (current known model is (lemma, pos)-backed), updates
 // coverage in place, and excludes that sense from the pending deck selection.
 async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, pos: string): Promise<void> {
+    const session = learnerSession;
     const key = senseKey(surface, lemma, pos);
     if (state.ambiguityKnownPending.has(key)) return;
     state.ambiguityKnownPending.add(key);
@@ -6539,6 +6606,7 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
             credentials: 'same-origin',
             body: JSON.stringify({ lang, lemma, pos, status: 'known' }),
         });
+        if (!sameLearner(session)) return;
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to update word');
         state.currentLemmaStates.set(lemmaStateKey(lang, lemma, pos), 'known');
         // A known sense is no longer a study candidate.
@@ -6546,8 +6614,10 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
         countsChanged();
         showToast('Meaning marked known.', 'success');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err.message || 'Failed to update word.', 'error');
     } finally {
+        if (!sameLearner(session)) return;
         state.ambiguityKnownPending.delete(key);
         refreshResultsViews({ lemma, pos });
         // If the reading popover is open on this surface, re-render its body so
@@ -7346,6 +7416,8 @@ function initResultsExport(): void {
 }
 
 interface PersistedParse {
+    owner:          number | null;
+    login:          string;
     data:           ParseResponse;
     textPreview:    string;
     parserMode:     ParserMode;
@@ -7359,6 +7431,8 @@ const LAST_PARSE_KEY = 'finnestdb:lastParse:v1';
 function persistLastParse(data: ParseResponse, textPreview: string, parserMode: ParserMode, context: ResultsContext): void {
     try {
         const payload: PersistedParse = {
+            owner: state.user?.id || null,
+            login: historyView(),
             data,
             textPreview,
             parserMode,
@@ -7417,17 +7491,21 @@ async function hydrateLearningStates(data: ParseResponse): Promise<ParseResponse
     }
 }
 
-// hasCarriedParse reports whether a carried parse exists in sessionStorage
-// (an anonymous parse the visitor had open before signing in). Deck contexts
-// aren't persisted here, so any hit is a real results/read view to restore.
-function hasCarriedParse(): boolean {
+// Restores only anonymous demo text or results owned by the current login.
+function readLastParse(): PersistedParse | null {
     try {
         const raw = sessionStorage.getItem(LAST_PARSE_KEY);
-        if (!raw) return false;
+        if (!raw) return null;
         const parsed = JSON.parse(raw) as PersistedParse;
-        return !!parsed?.data && !!parsed.context;
+        if (!parsed?.data || !parsed.context) return null;
+        // Anonymous demo text may enter its first login. Signed-in source
+        // text may only return to the login that saved it, including on reload.
+        if ((parsed.owner === null && parsed.context === 'landing')
+            || (parsed.owner === state.user?.id && parsed.login === historyView())) return parsed;
+        sessionStorage.removeItem(LAST_PARSE_KEY);
+        return null;
     } catch {
-        return false;
+        return null;
     }
 }
 
@@ -7438,27 +7516,21 @@ function hasCarriedParse(): boolean {
 // controls appear - instead of dropping the user on the dashboard and losing
 // their place. With no carried context, land on the dashboard as before.
 async function landAfterAuth(): Promise<void> {
-    if (hasCarriedParse() && await restoreLastParse()) return;
-    navigate('/dashboard');
+    const session = learnerSession;
+    if (await restoreLastParse()) return;
+    if (sameLearner(session)) navigate('/dashboard');
 }
 
 async function restoreLastParse(): Promise<boolean> {
-    let payload: PersistedParse;
-    try {
-        const raw = sessionStorage.getItem(LAST_PARSE_KEY);
-        if (!raw) return false;
-        const parsed = JSON.parse(raw) as PersistedParse;
-        if (!parsed?.data || !parsed.context) return false;
-        payload = parsed;
-    } catch {
-        return false;
-    }
-
-    state.currentSourceText = payload.sourceText || '';
+    const session = learnerSession;
+    const payload = readLastParse();
+    if (!payload) return false;
 
     // Refresh only learning_state. Re-posting to /api/parse would create a new
     // parse_sessions row for authenticated users, making refresh a write.
     const fresh = await hydrateLearningStates(payload.data);
+    if (!sameLearner(session)) return false;
+    state.currentSourceText = payload.sourceText || '';
     showResults(fresh, payload.textPreview, payload.parserMode, payload.context, payload.readText);
     return true;
 }
@@ -7693,8 +7765,9 @@ function clearPendingDeck(): void {
     try { sessionStorage.removeItem(PENDING_DECK_KEY); } catch {}
 }
 
-async function deckSaveKey(owner: number, body: string): Promise<string> {
+async function deckSaveKey(owner: number, body: string, session: number): Promise<string> {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+    if (!sameLearner(session)) return '';
     const fingerprint = owner + ':' + Array.from(new Uint8Array(bytes)).join('.');
     if (!pendingDeck) {
         try { pendingDeck = JSON.parse(sessionStorage.getItem(PENDING_DECK_KEY) || 'null'); } catch {}
@@ -7707,6 +7780,7 @@ async function deckSaveKey(owner: number, body: string): Promise<string> {
 }
 
 async function saveCurrentResultsAsDeck(): Promise<void> {
+    const session = learnerSession;
     const titleInput = document.getElementById('results-deck-title') as HTMLInputElement | null;
     const submitBtn = document.getElementById('results-save-submit') as HTMLButtonElement | null;
     const publicCheckbox = document.getElementById('results-deck-public') as HTMLInputElement | null;
@@ -7741,8 +7815,8 @@ async function saveCurrentResultsAsDeck(): Promise<void> {
             is_public: isPublic,
             selected_senses: selectedSenses,
         });
-        const key = await deckSaveKey(owner, body);
-        if (state.user?.id !== owner) return;
+        const key = await deckSaveKey(owner, body, session);
+        if (!sameLearner(session) || state.user?.id !== owner) return;
         const resp = await fetch('/api/decks', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Learner-ID': String(owner) },
@@ -7754,6 +7828,7 @@ async function saveCurrentResultsAsDeck(): Promise<void> {
             throw new Error(await resp.text() || 'Failed to create deck');
         }
         const created: CreateDeckResponse = await resp.json();
+        if (!sameLearner(session)) return;
         if (pendingDeck?.key === key) clearPendingDeck();
         if (state.user?.id !== owner) return;
         // Invalidate the official-deck cache so the new entry shows up
@@ -7763,10 +7838,13 @@ async function saveCurrentResultsAsDeck(): Promise<void> {
         showToast(isPublic ? `Official deck saved (#${created.deck_id}).` : `Deck saved (#${created.deck_id}).`, 'success');
         navigate('/decks');
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         showToast(err.message || 'Failed to save deck.', 'error');
     } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = originalLabel;
+        if (sameLearner(session)) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = originalLabel;
+        }
     }
 }
 
@@ -7815,7 +7893,12 @@ function renderCurrentReviewCard(): void {
     cardEl.classList.toggle('hidden', !hasCard);
     emptyEl.classList.toggle('hidden', hasCard);
     renderAnswerSaving();
-    if (!card) return;
+    if (!card) {
+        for (const el of [deckCountsEl, exampleEl, frontTextEl, surfaceEl, lemmaEl, posEl, homographEl, meaningEl, modeEl]) {
+            el.replaceChildren();
+        }
+        return;
+    }
 
     // Starter decks (e.g. Top-1000) have no source sentence, so the API sends
     // mode "word" with no front text. Hide the "Sentence card" chip and the
@@ -7895,6 +7978,7 @@ let newestCardRequest = 0;
 
 async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
     if (state.role === 'anon') return;
+    const session = learnerSession;
 
     // This request may be for another deck or language, where another card follows.
     if (state.currentReviewCard) delete state.currentReviewCard.after;
@@ -7903,7 +7987,7 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
     const request = ++newestCardRequest;
     try {
         const resp = await fetch(`/api/review/next?${params.toString()}`, { credentials: 'same-origin' });
-        if (request !== newestCardRequest) return;
+        if (!sameLearner(session) || request !== newestCardRequest) return;
         if (resp.status === 204) {
             state.currentReviewCard = null;
             renderCurrentReviewCard();
@@ -7915,7 +7999,7 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
             throw new Error(await resp.text() || 'Failed to load review card');
         }
         const card = await resp.json() as ReviewCardResponse;
-        if (request !== newestCardRequest) return;
+        if (!sameLearner(session) || request !== newestCardRequest) return;
         if (cardAhead && isAnswerSaving() && JSON.stringify({ ...card, after: undefined }) === JSON.stringify(cardAhead)) {
             // Already on the screen, and the learner may be reading it.
             cardAhead.after = card.after;
@@ -7926,7 +8010,7 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
         state.currentReviewCard = card;
         renderCurrentReviewCard();
     } catch (err: any) {
-        if (request !== newestCardRequest) return;
+        if (!sameLearner(session) || request !== newestCardRequest) return;
         state.currentReviewCard = null;
         renderCurrentReviewCard();
         showToast(err.message || 'Failed to load review card.', 'error');
@@ -7957,6 +8041,7 @@ function startReviewCard(): void {
 const answerKeys = new WeakMap<ReviewCardResponse, string>();
 
 async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): Promise<void> {
+    const session = learnerSession;
     const card = state.currentReviewCard;
     const cardID = Number(card?.card_id || 0);
     const owner = state.user?.id;
@@ -7978,7 +8063,7 @@ async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): P
             keepalive: true, // the learner may close the page, seeing the next card
             body: JSON.stringify({ card_id: cardID, rating }),
         });
-        if (state.user?.id !== owner) return;
+        if (!sameLearner(session) || state.user?.id !== owner) return;
         if (resp.status === 409) {
             showToast(await resp.text(), 'error');
             await showNextReviewCard();
@@ -7989,7 +8074,7 @@ async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): P
         }
         await showNextReviewCard();
     } catch (err: any) {
-        if (state.user?.id !== owner) return;
+        if (!sameLearner(session) || state.user?.id !== owner) return;
         answeredCard = null;
         if (after && state.currentReviewCard === after) {
             state.currentReviewCard = card;
@@ -8001,6 +8086,7 @@ async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): P
 }
 
 async function mutateReviewCard(endpoint: '/api/card/known' | '/api/card/ignore', successMessage: string): Promise<void> {
+    const session = learnerSession;
     const cardID = Number(state.currentReviewCard?.card_id || 0);
     if (!cardID || isStrayReviewClick()) return;
     answeredCard = state.currentReviewCard;
@@ -8011,12 +8097,14 @@ async function mutateReviewCard(endpoint: '/api/card/known' | '/api/card/ignore'
             credentials: 'same-origin',
             body: JSON.stringify({ card_id: cardID }),
         });
+        if (!sameLearner(session)) return;
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to update card');
         }
         showToast(successMessage, 'success');
         await showNextReviewCard();
     } catch (err: any) {
+        if (!sameLearner(session)) return;
         answeredCard = null;
         showToast(err.message || 'Failed to update card.', 'error');
     }
@@ -8535,6 +8623,11 @@ function openCorrectionModal(row: CorrectionRowContext, opts?: { forceFlagOnly?:
 
 function closeCorrectionModal(): void {
     document.getElementById('correction-modal')?.classList.add('hidden');
+    state.currentRow = null;
+    document.querySelector<HTMLFormElement>('#correction-form')?.reset();
+    document.getElementById('correction-lemma')?.replaceChildren();
+    const submit = document.getElementById('correction-submit') as HTMLButtonElement | null;
+    if (submit) { submit.disabled = false; submit.textContent = 'Flag as wrong'; }
 }
 
 // isFlagOnlyMode reports whether the "I don't know the right answer" radio is
@@ -8567,12 +8660,13 @@ function initCorrectionModal(): void {
     const form = document.getElementById('correction-form') as HTMLFormElement | null;
     form?.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const session = learnerSession;
+        const row = state.currentRow;
         const submitBtn = document.getElementById('correction-submit') as HTMLButtonElement;
         submitBtn.disabled = true;
         const orig = submitBtn.textContent || '';
         submitBtn.textContent = 'Sending…';
         try {
-            const row     = state.currentRow;
             const results = state.currentResults;
             if (!row || !results) {
                 showToast("Can't send correction - no parse loaded.", 'error');
@@ -8621,6 +8715,7 @@ function initCorrectionModal(): void {
                 credentials: 'same-origin',
                 body: JSON.stringify(body),
             });
+            if (!sameLearner(session) || state.currentRow !== row) return;
             if (resp.ok) {
                 showToast(flagOnly ? 'Thanks - flagged for review.' : 'Thanks - correction sent.', 'success');
                 closeCorrectionModal();
@@ -8628,10 +8723,13 @@ function initCorrectionModal(): void {
                 showToast("Couldn't send correction - please try again later.", 'error');
             }
         } catch {
+            if (!sameLearner(session) || state.currentRow !== row) return;
             showToast("Couldn't send correction - check your connection and try again.", 'error');
         } finally {
-            submitBtn.disabled = false;
-            submitBtn.textContent = orig;
+            if (sameLearner(session) && state.currentRow === row) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = orig;
+            }
         }
     });
 }
@@ -9112,6 +9210,11 @@ function initResultsSaveForm(): void {
     const form = document.getElementById('results-save-form');
     const cancelBtn = document.getElementById('results-save-cancel');
     const htmlForm = form as HTMLFormElement | null;
+    const submit = document.getElementById('results-save-submit') as HTMLButtonElement | null;
+    const label = submit?.textContent || '';
+    htmlForm?.addEventListener('reset', () => {
+        if (submit) { submit.disabled = false; submit.textContent = label; }
+    });
     toggleBtn?.addEventListener('click', () => {
         form?.classList.toggle('hidden');
         const input = document.getElementById('results-deck-title') as HTMLInputElement | null;

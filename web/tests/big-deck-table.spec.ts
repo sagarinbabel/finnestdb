@@ -217,7 +217,7 @@ test('buttons on rows that came late work, and an open example stays open', asyn
   await expect(row(LATE + 1).locator('.word-pill-known')).toHaveText('Known');
 });
 
-test('rows built after the session ended have no buttons', async ({ page }) => {
+test('an ended session discards private rows and pending slices cannot bring them back', async ({ page }) => {
   const session = await start(page);
   await page.route('**/api/parse', (route) => ok(route, { lang: 'FI', total_tokens: 5000, parse_duration_ms: 1, words }));
   await page.goto('/#/inspect');
@@ -232,8 +232,11 @@ test('rows built after the session ended have no buttons', async ({ page }) => {
   await page.locator('#word-table-body .word-pill-known').first().click();
   await page.evaluate(() => { location.hash = '#/decks'; });
   await expect(page.locator('#word-table-body button.word-pill-known')).toHaveCount(0);
-  await expectFinished(page, lemmas(words));
+  await expectFinished(page, []);
   await expect(page.locator('#word-table-body .col-actions')).toHaveCount(0);
+  await expect(page.locator('#read-text')).toBeEmpty();
+  await expect(page.locator('#inspect-text')).toHaveValue('');
+  expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toBeNull();
 });
 
 for (const [need, event] of [
