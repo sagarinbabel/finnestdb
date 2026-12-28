@@ -236,6 +236,8 @@ test('a failed text does not close the next one the reader has opened', async ({
 
 test('a wait shorter than the limit shows nothing new, and neither does a quick refusal', async ({ page }) => {
   const server = await start(page);
+  // The initial session check can finish after page.goto. Observe only the parse.
+  await expect(page.locator('#inspect-page')).toBeVisible();
   // Every page shown and every drawing of the text, even one gone before the next look at it.
   await page.evaluate(() => {
     const seen: string[] = (window as any).seen = [];
