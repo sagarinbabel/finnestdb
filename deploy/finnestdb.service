@@ -23,6 +23,8 @@ Environment=FINNESTDB_TRUST_FORWARD_HEADERS=1
 # pre-registered before public launch (see docs/GO_LIVE_CHECKLIST.md).
 Environment=FINNESTDB_ADMIN_EMAILS=
 ExecStart=/opt/finnestdb/bin/server -db /opt/finnestdb/finnestdb.db
+# A production dictionary refusal needs operator action, not a restart loop.
+RestartPreventExitStatus=78
 Restart=always
 RestartSec=2
 # The parser and SQLite page cache want headroom; tune to the host.

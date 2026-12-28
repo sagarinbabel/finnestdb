@@ -13,7 +13,7 @@ import (
 // cmd/server) count from the start of a request. At 400 kbps nothing over
 // about 750 KB arrives in time, so on a slow line a book did not take long, it
 // failed. slowLines lets signed-in learners finish such a transfer on the few
-// routes that carry a book. There the same limits count from the last
+// routes that carry a book or word list. There the limits count from the last
 // slowLinePiece that got through, and slowLineMost ends the request in any
 // case. A line that stands still or drips is therefore cut as soon as before.
 //
@@ -47,7 +47,7 @@ func newSlowLines() *slowLines {
 type slowLineConnKey struct{}
 
 // SlowLineConnContext makes the server's plain TCP connection available to
-// the handler. Only an admitted book transfer changes its send queue.
+// the handler. Only an admitted bulk transfer changes its send queue.
 func SlowLineConnContext(ctx context.Context, conn net.Conn) context.Context {
 	if tcp, ok := conn.(*net.TCPConn); ok {
 		return context.WithValue(ctx, slowLineConnKey{}, tcp)

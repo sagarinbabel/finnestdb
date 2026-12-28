@@ -1998,6 +1998,13 @@ func (a *API) HandleKnownWords(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Large imports, Anki replacements and the list they load back can all
+	// exceed a fixed transfer deadline. Deletion keeps the ordinary limits.
+	if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodGet {
+		var done func()
+		w, done = a.slowLines.allow(w, r, auth)
+		defer done()
+	}
 	switch r.Method {
 	case http.MethodGet:
 		a.handleKnownWordsList(w, r, auth)

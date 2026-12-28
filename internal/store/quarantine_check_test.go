@@ -7,8 +7,6 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
-
-	"github.com/mattn/go-sqlite3"
 )
 
 // suppressedCardPerCardLookup is the rule suppressedCardPredicate replaced. It
@@ -189,7 +187,10 @@ func TestQuarantineCheckWorkDoesNotGrowWithCardsTimesIssues(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := conn.Raw(func(c any) error {
-			return c.(*sqlite3.SQLiteConn).RegisterCollation("counted", func(a, b string) int {
+			type registrar interface {
+				RegisterCollation(string, func(string, string) int) error
+			}
+			return c.(registrar).RegisterCollation("counted", func(a, b string) int {
 				count++
 				return strings.Compare(a, b)
 			})

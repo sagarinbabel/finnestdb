@@ -1,9 +1,16 @@
 # Caddy reverse-proxy config for FinEstDB. Caddy provisions and renews TLS
 # automatically for the named domain. Install to /etc/caddy/Caddyfile.
 #
-# Caddy sets X-Forwarded-For on the proxied request; the app trusts it because
-# the hop arrives from loopback (and FINNESTDB_TRUST_FORWARD_HEADERS=1 is set
-# in finnestdb.service), so per-client rate limiting keys on real client IPs.
+# Caddy 2.8+. Direct clients are untrusted. If an edge proxy is added,
+# put only its verified CIDRs in the Caddy service environment, separated
+# by spaces. The edge must append the connecting IP or replace the header.
+{
+	servers {
+		trusted_proxies static {$FINNEST_TRUSTED_PROXIES}
+		trusted_proxies_strict
+	}
+}
+
 finne.st {
 	encode gzip
 
@@ -29,5 +36,10 @@ finne.st {
 		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' http://127.0.0.1:8765"
 	}
 
-	reverse_proxy 127.0.0.1:8080
+	reverse_proxy 127.0.0.1:8080 {
+		# The app takes the rightmost address. Give it only the client
+		# selected by Caddy after checking the peer and proxy chain.
+		header_up X-Forwarded-For {client_ip}
+		header_up -X-Real-IP
+	}
 }

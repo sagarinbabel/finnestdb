@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -166,5 +167,31 @@ func gunzip(t *testing.T, src, dst string) {
 	defer out.Close()
 	if _, err := io.Copy(out, zr); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An interrupted compressor can have written bytes before it dies. Rotation
+// and restores must see only archives whose compressor exited successfully.
+func TestBackupDoesNotPublishInterruptedCompression(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.db")
+	dest := filepath.Join(dir, "backups")
+	cmd := backupScript(t, path, dest)
+	if err := exec.Command("sqlite3", path, "CREATE TABLE learners(id INTEGER);").Run(); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/bin/sh\necho truncated\necho interrupted >&2\nkill -KILL $$\n"
+	if err := os.WriteFile(filepath.Join(dir, "gzip"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "interrupted") {
+		t.Fatalf("expected compressor interruption, got %v: %s", err, output)
+	}
+	for _, tier := range []string{"daily", "weekly"} {
+		files, err := os.ReadDir(filepath.Join(dest, tier))
+		if err != nil || len(files) != 0 {
+			t.Errorf("%s includes unfinished files %v, %v", tier, files, err)
+		}
 	}
 }

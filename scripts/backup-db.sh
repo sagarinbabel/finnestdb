@@ -32,11 +32,21 @@ if ! command -v sqlite3 >/dev/null; then
     exit 1
 fi
 
+umask 077
 mkdir -p "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly"
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-TMP="$BACKUP_DIR/daily/.finnestdb-$STAMP.db.tmp"
 OUT="$BACKUP_DIR/daily/finnestdb-$STAMP.db.gz"
+TMP="$(mktemp "$BACKUP_DIR/daily/.finnestdb-$STAMP.XXXXXX")"
+WEEKLY_TMP=""
+cleanup() {
+    rm -f "$TMP" "$TMP.gz"
+    if [ -n "$WEEKLY_TMP" ]; then
+        rm -f "$WEEKLY_TMP"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 echo "backing up $DB_PATH -> $OUT"
 # .backup copies in steps and starts over whenever another connection writes in
@@ -51,16 +61,21 @@ sqlite3 "$DB_PATH" "BEGIN; SELECT count(*) FROM sqlite_master;" ".backup '$TMP'"
 CHECK="$(sqlite3 "$TMP" "PRAGMA integrity_check;")"
 if [ "$CHECK" != "ok" ]; then
     echo "error: integrity_check on backup copy failed: $CHECK" >&2
-    rm -f "$TMP"
     exit 1
 fi
 
-gzip -c "$TMP" > "$OUT"
+# Publish in each tier only by a same-directory rename after a successful
+# write. Even SIGKILL can leave only hidden staging files, never a partial
+# archive that rotation or a restore could mistake for a finished backup.
+gzip -c "$TMP" > "$TMP.gz"
+mv "$TMP.gz" "$OUT"
 rm -f "$TMP"
 
 # Promote one backup per week (Sunday) into weekly retention.
 if [ "$(date -u +%u)" = "7" ]; then
-    cp "$OUT" "$BACKUP_DIR/weekly/"
+    WEEKLY_TMP="$(mktemp "$BACKUP_DIR/weekly/.finnestdb-$STAMP.XXXXXX")"
+    cp "$OUT" "$WEEKLY_TMP"
+    mv "$WEEKLY_TMP" "$BACKUP_DIR/weekly/$(basename "$OUT")"
 fi
 
 # Rotate: keep newest N in each tier.

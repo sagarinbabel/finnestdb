@@ -51,11 +51,11 @@ func uploadBody(t *testing.T, text string) (body, contentType string) {
 	return buf.String(), form.FormDataContentType()
 }
 
-// TestOnlyBookRoutesOfSignedInLearnersGetLongerLimits is the whole safety
+// TestOnlyBulkRoutesOfSignedInLearnersGetLongerLimits is the whole safety
 // argument: whoever may hold a connection open for minutes is known by name,
-// and does it on a route that carries a book. A new route or a visitor on this
+// and does it on a route that carries a book or vocabulary list. A new route or a visitor on this
 // list would open the server to anyone who wants to tie it up.
-func TestOnlyBookRoutesOfSignedInLearnersGetLongerLimits(t *testing.T) {
+func TestOnlyBulkRoutesOfSignedInLearnersGetLongerLimits(t *testing.T) {
 	api := newTestAPI(t)
 	mux := newTestMux(t, api)
 	cookies := loginAndReturnCookies(t, mux, "slow-line-routes@example.com")
@@ -64,6 +64,7 @@ func TestOnlyBookRoutesOfSignedInLearnersGetLongerLimits(t *testing.T) {
 
 	book := strings.Repeat("sana ", 3*slowLinePiece/5)
 	upload, uploadType := uploadBody(t, book)
+	words := largeKnownWordsList(t, api)
 	tests := []struct {
 		method, path, body string
 		longer             bool
@@ -76,7 +77,11 @@ func TestOnlyBookRoutesOfSignedInLearnersGetLongerLimits(t *testing.T) {
 		{http.MethodPatch, fmt.Sprintf("/api/decks/%d", deckID), `{"title":"` + book + `"}`, false},
 		{http.MethodGet, "/api/decks", "", false},
 		{http.MethodGet, "/api/me", "", false},
-		{http.MethodPost, "/api/known-words", `{"lang":"FI","text":"` + book + `"}`, false},
+		{http.MethodPost, "/api/known-words", words, true},
+		{http.MethodPut, "/api/known-words", words, true},
+		{http.MethodGet, "/api/known-words?lang=FI", "", true},
+		{http.MethodDelete, "/api/known-words?lang=FI", "", false},
+		{http.MethodPost, "/api/lemma-state", `{"lang":"FI","lemma":"` + book + `"}`, false},
 		{http.MethodPost, "/api/auth/login", `{"email":"` + book + `"}`, false},
 	}
 	server := &http.Server{ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second}
@@ -301,9 +306,44 @@ func TestSlowUploadFinishes(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		<-ended
 	}
-	learner.send("/api/known-words", book, slowLinePiece, testLimit/5)
+	learner.send("/api/lemma-state", book, slowLinePiece, testLimit/5)
 	if took := <-ended; took > 2*testLimit {
 		t.Errorf("next request, to a route without books, could take %v; the server's limit is %v", took, testLimit)
+	}
+}
+
+func largeKnownWordsList(t *testing.T, api *API) string {
+	t.Helper()
+	if err := api.store.UpsertLemma("kissa", "NOUN", "cat", "FI"); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.store.UpsertForm("kissoja", "kissa", "NOUN", "FI"); err != nil {
+		t.Fatal(err)
+	}
+	return `{"lang":"FI","words":[` + strings.Repeat(`"kissoja",`, 80_000) + `"kissoja"]}`
+}
+
+// A large list used to time out mid-upload even when every piece arrived
+// promptly. Check the actual saved lemma as well as the HTTP response.
+func TestSlowKnownWordsImportFinishes(t *testing.T) {
+	api := newTestAPI(t)
+	body := largeKnownWordsList(t, api)
+	mux := newTestMux(t, api)
+	cookies := loginAndReturnCookies(t, mux, "slow-word-list@example.test")
+	addr, _ := slowLineServer(t, api, mux)
+	client := newSlowClient(t, addr, cookies)
+	client.send("/api/known-words", body, slowLinePiece, testLimit/5)
+	if got := client.status(); got != http.StatusOK {
+		t.Fatalf("slow word list: status=%d", got)
+	}
+	check := httptest.NewRequest(http.MethodGet, "/api/known-words?lang=FI", nil)
+	for _, cookie := range cookies {
+		check.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, check)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"lemma":"kissa"`) {
+		t.Fatalf("word list after slow import: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
