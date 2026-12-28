@@ -2454,6 +2454,8 @@ test.describe('Anki import popup', () => {
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('#anki-import-stage-fields')).not.toHaveClass(/hidden/);
 
+    // The fields stage opens before Anki has returned the models and field choices.
+    await expect(page.locator('#anki-import-estimate')).toContainText('5 words');
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(page.locator('#anki-import-stage-running')).not.toHaveClass(/hidden/);
     await expect.poll(() => importBody).not.toBeNull();
