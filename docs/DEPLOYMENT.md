@@ -297,6 +297,15 @@ JSON body, 1.5M-char textarea) the worst case stays far below the server's
 ~10 s, revisit the deferred background-job design in `TODO.md` before raising
 any input caps.
 
+`ReadTimeout` (15 s) and `WriteTimeout` (30 s) count from the start of a
+request and include the transfer, so at 400 kbps nothing over about 750 KB
+could be sent. On the routes that carry a book (file import, parse, saving and
+opening a deck, parser feedback) signed-in learners therefore get those limits
+anew for every 64 KB that gets through, for up to 6 minutes. At most 3 requests
+per account and 16 in all can do so at once; any more, all visitors and all
+other routes keep the plain limits. See `internal/api/slow_line.go`. A restart
+cuts such a transfer off, like any other request.
+
 ### Concurrency load test
 
 `cmd/loadtest` models concurrent anonymous-parse / signed-in-parse /

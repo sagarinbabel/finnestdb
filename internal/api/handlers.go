@@ -52,6 +52,9 @@ type API struct {
 	// analyzeChapters), independent of rateLimits which bounds request rate.
 	// See parser_limiter.go.
 	parserLimiter *parserLimiter
+	// slowLines lets signed-in learners on slow lines finish sending or
+	// receiving a book. See slow_line.go.
+	slowLines *slowLines
 }
 
 func NewAPI(store *store.DB) *API {
@@ -62,6 +65,7 @@ func NewAPI(store *store.DB) *API {
 		rateLimits:      newRateLimitSetFromEnv(),
 		anonMaxChars:    envInt("FINNESTDB_ANON_MAX_CHARS", defaultAnonMaxChars),
 		parserLimiter:   newParserLimiterFromEnv(),
+		slowLines:       newSlowLines(),
 	}
 }
 
@@ -1482,6 +1486,8 @@ func hasSingleNormalizedForm(forms []string) bool {
 }
 
 func (a *API) handleCreateDeck(w http.ResponseWriter, r *http.Request, auth *AuthContext) {
+	w, done := a.slowLines.allow(w, r, auth)
+	defer done()
 	var req CreateDeckRequest
 	if !decodeJSONRequest(w, r, &req) {
 		return
@@ -1708,6 +1714,8 @@ func (a *API) HandleDeckByID(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
+		w, done := a.slowLines.allow(w, r, auth)
+		defer done()
 		a.handleGetDeck(w, r, auth, deckID)
 	case http.MethodPatch:
 		var req UpdateDeckRequest
@@ -2531,6 +2539,8 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	if !a.rateLimits.allowParse(w, r, auth) {
 		return
 	}
+	w, done := a.slowLines.allow(w, r, auth)
+	defer done()
 
 	var req ParseRequest
 	if !decodeJSONRequest(w, r, &req) {
@@ -2861,6 +2871,8 @@ func (a *API) handleParseFeedback(w http.ResponseWriter, r *http.Request, auth *
 	if !a.rateLimits.allowFeedback(w, r, auth) {
 		return
 	}
+	w, done := a.slowLines.allow(w, r, auth)
+	defer done()
 	var req ParseFeedbackRequest
 	if !decodeJSONRequest(w, r, &req) {
 		return
