@@ -202,6 +202,12 @@ func TestAdminCanRetractAnAcceptedCorrection(t *testing.T) {
 		t.Fatalf("accept: status=%d body=%q", rec.Code, rec.Body.String())
 	}
 
+	// Saving the review note again must not replace the original undo
+	// snapshot with the correction itself.
+	if rec := patchFeedback(`{"status":"accepted","review_note":"reviewed twice"}`); rec.Code != http.StatusOK {
+		t.Fatalf("resave: status=%d body=%q", rec.Code, rec.Body.String())
+	}
+
 	// The status-only reject is refused with 409 and a message that says what
 	// to do instead - not a 500.
 	rec := patchFeedback(`{"status":"rejected","review_note":"changed my mind"}`)

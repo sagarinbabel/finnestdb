@@ -1726,8 +1726,8 @@ func (d *DB) SetUserAdmin(userID int64, isAdmin bool) error {
 }
 
 // DeleteUserCascade removes the user and every user-owned row that can carry
-// private learning data or pasted source text. SQLite foreign keys are not
-// enabled for this app, so the cascade is explicit and ordered.
+// private learning data or pasted source text. Delete dependants first to
+// respect foreign keys and retain global dictionary decisions.
 func (d *DB) DeleteUserCascade(userID int64) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -1760,39 +1760,10 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 		return err
 	}
 
-	// Remember which issues this user's reports were grouped into, so the
-	// derived counts can be recomputed after the reports are gone. Without
-	// this, report_count and distinct_reporter_count keep counting rows that
-	// no longer exist - recountIssue defines them as COUNT over the linked
-	// parse_feedback rows, and deleting a user silently broke that identity.
-	// The live database already carries 8 such drifted rows, which is what
-	// drives the threshold_candidate badge in the admin queue.
-	affectedIssues, err := collectAffectedIssueIDs(tx, userID)
-	if err != nil {
-		return err
-	}
-	// parse_feedback_override_backup references parse_feedback(id), which is
-	// now an enforced foreign key, so its rows go first.
-	if _, err := tx.Exec(`
-		DELETE FROM parse_feedback_override_backup
-		 WHERE parse_feedback_id IN (
-		     SELECT id FROM parse_feedback
-		      WHERE user_id = ?
-		         OR parse_session_id IN (SELECT id FROM parse_sessions WHERE user_id = ?))`,
-		userID, userID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
-		DELETE FROM parse_feedback
-		 WHERE user_id = ?
+	if err := deleteParseFeedback(tx, `user_id = ?
 		    OR parse_session_id IN (SELECT id FROM parse_sessions WHERE user_id = ?)`,
 		userID, userID); err != nil {
 		return err
-	}
-	for _, issueID := range affectedIssues {
-		if err := recountIssue(tx, issueID); err != nil {
-			return err
-		}
 	}
 	if _, err := tx.Exec(`
 		DELETE FROM user_deck_subscriptions
@@ -1863,32 +1834,66 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 	return tx.Commit()
 }
 
-// collectAffectedIssueIDs returns the distinct correction_issues ids that the
-// given user's parse_feedback rows are grouped into, so a caller that is about
-// to delete those rows can recompute the issues' derived counts afterwards.
-func collectAffectedIssueIDs(tx *sql.Tx, userID int64) ([]int64, error) {
-	// The unary + keeps SQLite off idx_parse_feedback_issue, which it would walk
-	// from end to end, fetching every row: slower than reading the table once.
-	rows, err := tx.Query(`
-		SELECT DISTINCT +correction_issue_id
-		  FROM parse_feedback
-		 WHERE +correction_issue_id IS NOT NULL
-		   AND (user_id = ?
-		        OR parse_session_id IN (SELECT id FROM parse_sessions WHERE user_id = ?))`,
-		userID, userID)
+// deleteParseFeedback erases the selected reports and their private undo
+// snapshots. A learner deleting their text does not retract a global admin
+// decision. Detach the report from live entries and from any later undo
+// snapshot that would otherwise point back at the deleted report.
+func deleteParseFeedback(tx *sql.Tx, where string, args ...any) error {
+	rows, err := tx.Query(`SELECT id, correction_issue_id, lang, surface, proposed_lemma, proposed_pos
+		FROM parse_feedback WHERE `+where, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var ids []int64
+	issues := make(map[int64]bool)
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		var issue sql.NullInt64
+		var f ParseFeedback
+		if err := rows.Scan(&f.ID, &issue, &f.Lang, &f.Surface, &f.ProposedLemma, &f.ProposedPOS); err != nil {
+			return err
 		}
-		ids = append(ids, id)
+		if issue.Valid {
+			issues[issue.Int64] = true
+		}
+		if f.ProposedLemma == "" {
+			continue
+		}
+		// Match the exact key and owner, including stale links left by a
+		// failed undo on older builds. Never scan the full dictionary.
+		form, lemma, pos, lang := overrideKey(f.Surface, f.ProposedLemma, f.ProposedPOS, f.Lang)
+		if _, err := tx.Exec(`UPDATE forms SET parse_feedback_id = NULL
+		    WHERE form = ? AND lang = ? AND lemma = ? AND pos = ? AND parse_feedback_id = ?`,
+			form, lang, lemma, pos, f.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE lemmas SET parse_feedback_id = NULL
+		    WHERE lemma = ? AND pos = ? AND lang = ? AND parse_feedback_id = ?`,
+			lemma, pos, lang, f.ID); err != nil {
+			return err
+		}
 	}
-	return ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	selected := `(SELECT id FROM parse_feedback WHERE ` + where + `)`
+	if _, err := tx.Exec(`UPDATE parse_feedback_override_backup SET prior_parse_feedback_id = NULL
+		WHERE prior_parse_feedback_id IN `+selected, args...); err != nil {
+		return err
+	}
+	// The snapshot has an enforced foreign key to parse_feedback.
+	if _, err := tx.Exec(`DELETE FROM parse_feedback_override_backup
+		WHERE parse_feedback_id IN `+selected, args...); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM parse_feedback WHERE `+where, args...); err != nil {
+		return err
+	}
+	for id := range issues {
+		if err := recountIssue(tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type sqlReadWriter interface {
@@ -4204,9 +4209,7 @@ func (d *DB) DeleteUserParseSession(userID, parseSessionID int64) error {
 	); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(
-		`DELETE FROM parse_feedback
-		  WHERE parse_session_id IN (
+	if err := deleteParseFeedback(tx, `parse_session_id IN (
 			SELECT id FROM parse_sessions WHERE id = ? AND user_id = ?
 		  )`,
 		parseSessionID, userID,
@@ -4246,9 +4249,7 @@ func (d *DB) DeleteUserParseSessions(userID int64) (int64, error) {
 	); err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(
-		`DELETE FROM parse_feedback
-		  WHERE parse_session_id IN (
+	if err := deleteParseFeedback(tx, `parse_session_id IN (
 			SELECT id FROM parse_sessions WHERE user_id = ?
 		  )`,
 		userID,
@@ -4466,13 +4467,8 @@ func (d *DB) ReviewParseFeedback(feedbackID, reviewerUserID int64, status, revie
 		return err
 	}
 
-	// Reject illegal review transitions before any side effect runs.
-	//
-	// This is what stopped an already-accepted row from being re-accepted
-	// (re-running the whole eval-gated writeback and gold-candidate promotion
-	// each time) or flipped to "rejected" while its custom_overrides lexical
-	// row quietly stayed in the dictionary at priority 100. Retraction is now
-	// an explicit, separate operation - see RetractParseFeedbackOverride.
+	// The identity transition is allowed for note edits. Rejection after
+	// acceptance requires an explicit retraction.
 	if err := ValidateFeedbackTransition(currentStatus, status); err != nil {
 		return err
 	}
@@ -4519,11 +4515,10 @@ func (d *DB) ReviewParseFeedback(feedbackID, reviewerUserID int64, status, revie
 	if rowsAffected == 0 {
 		return sql.ErrNoRows
 	}
-	// A flag-only row that stays flag-only never writes to the lexicon: an
-	// admin resolving it (accepted / needs_follow_up / rejected) records the
-	// decision but leaves parser output untouched until a concrete correction
-	// is supplied.
-	if status == "accepted" && !feedback.FlagOnly {
+	// A repeated acceptance must not overwrite the original snapshot or
+	// steal ownership from a later correction. A flag-only report writes
+	// nothing until the admin supplies its first concrete correction.
+	if status == FeedbackStatusAccepted && !feedback.FlagOnly && (currentStatus != status || correction != nil) {
 		if err := writeAcceptedParseFeedbackOverride(tx, feedback); err != nil {
 			return err
 		}
@@ -4535,24 +4530,10 @@ func (d *DB) ReviewParseFeedback(feedbackID, reviewerUserID int64, status, revie
 // that was never accepted, so there is no override to take back.
 var ErrFeedbackNotAccepted = errors.New("only an accepted correction can be retracted")
 
-// RetractParseFeedbackOverride undoes an acceptance: it deletes the
-// custom_overrides lexical rows this feedback row wrote and moves the review
-// back to "rejected" (or "needs_follow_up"), recording the reason in
-// review_note.
-//
-// This edge did not exist before. Accepting a correction wrote a
-// custom_overrides row into `lemmas` and `forms` at source_priority 100 -
-// above every imported dictionary - and NOTHING in the codebase deleted a
-// custom_overrides row. A `grep` for SourceCustomOverrides found one writer
-// and no remover. An admin who accepted a wrong correction could flip the
-// status all they liked; the parser kept serving the bad analysis forever.
-//
-// Rows are matched on parse_feedback_id, which writeAcceptedParseFeedbackOverride
-// stamps on both the lemma and the form row, so a retraction removes exactly
-// what that acceptance wrote and cannot touch an override another report owns.
-// A row whose parse_feedback_id was overwritten by a later, higher-priority
-// acceptance for the same (form, lang, lemma, pos) is deliberately left alone -
-// it now belongs to that newer report.
+// RetractParseFeedbackOverride moves the review back to "rejected" or
+// "needs_follow_up", recording the reason. Restore only rows still owned by
+// this report. For rows a later correction owns, update its undo record so
+// a subsequent retraction won't bring back this correction.
 //
 // What this does NOT undo: a gold candidate already promoted off the back of
 // this acceptance. maybePromoteGoldCandidate counts distinct accepted reporters,
@@ -4596,45 +4577,38 @@ func (d *DB) RetractParseFeedbackOverride(feedbackID, reviewerUserID int64, newS
 	// already produced rewrote that row in place - and the delete then removed
 	// the imported dictionary entry, gloss and all, affecting every other
 	// surface form that resolved through that lemma.
-	restoredRows, err := restoreDisplacedRows(tx, feedbackID)
+	hasSnapshots, err := restoreDisplacedRows(tx, feedbackID)
 	if err != nil {
 		return false, err
 	}
-	// Databases that accepted a correction before the snapshot table existed
-	// have nothing to restore from. Fall back to the old behavior for those,
-	// scoped to rows still attributed to this feedback id, so a retraction is
-	// still possible - but only when there is genuinely no snapshot, so the
-	// fallback can never shadow a correct restore.
-	if restoredRows == 0 {
-		var snapshots int
-		if err := tx.QueryRow(
-			`SELECT COUNT(*) FROM parse_feedback_override_backup WHERE parse_feedback_id = ?`,
-			feedbackID,
-		).Scan(&snapshots); err != nil {
+	// Before snapshots, the only possible undo was to delete the rows
+	// this report owns. Apply that rule to later backups too, so another
+	// undo cannot bring the retracted correction back.
+	if !hasSnapshots {
+		if _, err := tx.Exec(
+			`UPDATE parse_feedback_override_backup
+			    SET existed = 0, prior_source = NULL, prior_source_priority = NULL,
+			        prior_parse_feedback_id = NULL, prior_gloss = NULL, prior_feats = NULL
+			  WHERE prior_parse_feedback_id = ?`, feedbackID,
+		); err != nil {
 			return false, err
 		}
-		// Delete by primary key: parse_feedback_id has no index, so matching on
-		// it alone reads the whole dictionary while holding the write lock. That
-		// hits more than old databases, because flag-only reports and corrections
-		// that only added rows also restore nothing and land here.
-		if snapshots == 0 {
-			keyForm, keyLemma, keyPOS, keyLang := overrideKey(surface, lemma, pos, lang)
-			if _, err := tx.Exec(
-				`DELETE FROM forms
-				  WHERE form = ? AND lang = ? AND lemma = ? AND pos = ?
-				    AND source = ? AND parse_feedback_id = ?`,
-				keyForm, keyLang, keyLemma, keyPOS, SourceCustomOverrides, feedbackID,
-			); err != nil {
-				return false, err
-			}
-			if _, err := tx.Exec(
-				`DELETE FROM lemmas
-				  WHERE lemma = ? AND pos = ? AND lang = ?
-				    AND source = ? AND parse_feedback_id = ?`,
-				keyLemma, keyPOS, keyLang, SourceCustomOverrides, feedbackID,
-			); err != nil {
-				return false, err
-			}
+		keyForm, keyLemma, keyPOS, keyLang := overrideKey(surface, lemma, pos, lang)
+		if _, err := tx.Exec(
+			`DELETE FROM forms
+			  WHERE form = ? AND lang = ? AND lemma = ? AND pos = ?
+			    AND source = ? AND parse_feedback_id = ?`,
+			keyForm, keyLang, keyLemma, keyPOS, SourceCustomOverrides, feedbackID,
+		); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(
+			`DELETE FROM lemmas
+			  WHERE lemma = ? AND pos = ? AND lang = ?
+			    AND source = ? AND parse_feedback_id = ?`,
+			keyLemma, keyPOS, keyLang, SourceCustomOverrides, feedbackID,
+		); err != nil {
+			return false, err
 		}
 	}
 
@@ -4778,7 +4752,7 @@ func backupDisplacedLemmaRow(tx *sql.Tx, feedbackID int64, lang, lemma, pos stri
 		return err
 	}
 	_, err = tx.Exec(
-		`INSERT OR REPLACE INTO parse_feedback_override_backup
+		`INSERT INTO parse_feedback_override_backup
 			(parse_feedback_id, kind, lang, form, lemma, pos, existed,
 			 prior_source, prior_source_priority, prior_parse_feedback_id, prior_gloss, prior_feats)
 		 VALUES (?, 'lemma', ?, '', ?, ?, ?, ?, ?, ?, ?, NULL)`,
@@ -4809,7 +4783,7 @@ func backupDisplacedFormRow(tx *sql.Tx, feedbackID int64, lang, form, lemma, pos
 		return err
 	}
 	_, err = tx.Exec(
-		`INSERT OR REPLACE INTO parse_feedback_override_backup
+		`INSERT INTO parse_feedback_override_backup
 			(parse_feedback_id, kind, lang, form, lemma, pos, existed,
 			 prior_source, prior_source_priority, prior_parse_feedback_id, prior_gloss, prior_feats)
 		 VALUES (?, 'form', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
@@ -4823,9 +4797,8 @@ func backupDisplacedFormRow(tx *sql.Tx, feedbackID int64, lang, form, lemma, pos
 // snapshot taken at accept time: rows the override created are deleted, rows it
 // overwrote are returned to their recorded source/priority/gloss/feats.
 //
-// Returns how many imported dictionary rows were restored (as opposed to
-// deleted), so the caller can say what actually happened.
-func restoreDisplacedRows(tx *sql.Tx, feedbackID int64) (restored int, err error) {
+// Returns whether snapshots existed, even for rows created by this report.
+func restoreDisplacedRows(tx *sql.Tx, feedbackID int64) (bool, error) {
 	rows, err := tx.Query(
 		`SELECT kind, lang, form, lemma, pos, existed,
 		        prior_source, prior_source_priority, prior_parse_feedback_id, prior_gloss, prior_feats
@@ -4834,7 +4807,7 @@ func restoreDisplacedRows(tx *sql.Tx, feedbackID int64) (restored int, err error
 		feedbackID,
 	)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	type entry struct {
 		kind, lang, form, lemma, pos string
@@ -4851,54 +4824,72 @@ func restoreDisplacedRows(tx *sql.Tx, feedbackID int64) (restored int, err error
 		if err := rows.Scan(&e.kind, &e.lang, &e.form, &e.lemma, &e.pos, &e.existed,
 			&e.source, &e.priority, &e.feedback, &e.gloss, &e.feats); err != nil {
 			rows.Close()
-			return 0, err
+			return false, err
 		}
 		entries = append(entries, e)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return false, err
 	}
 
 	for _, e := range entries {
+		// An acceptance always writes a pair. A repeated acceptance on an
+		// older build could also overwrite its own original snapshot.
+		if len(entries) != 2 || (e.feedback.Valid && e.feedback.Int64 == feedbackID) {
+			return false, fmt.Errorf("%w: correction %d has a damaged undo record. Recover it from backup before retracting", ErrInvalidState, feedbackID)
+		}
+		// If B replaced A and we retract A first, B must now restore the
+		// state *before* A. Each form and lemma has its own chain because
+		// two different forms can also override the same lemma.
+		if _, err := tx.Exec(
+			`UPDATE parse_feedback_override_backup
+			    SET existed = ?, prior_source = ?, prior_source_priority = ?,
+			        prior_parse_feedback_id = ?, prior_gloss = ?, prior_feats = ?
+			  WHERE prior_parse_feedback_id = ? AND kind = ? AND lang = ?
+			    AND form = ? AND lemma = ? AND pos = ?`,
+			e.existed, e.source, e.priority, e.feedback, e.gloss, e.feats,
+			feedbackID, e.kind, e.lang, e.form, e.lemma, e.pos,
+		); err != nil {
+			return false, err
+		}
+		// Only the current owner can change a live dictionary row.
 		switch {
 		case e.kind == "lemma" && e.existed == 1:
 			if _, err := tx.Exec(
 				`UPDATE lemmas SET source = ?, source_priority = ?, parse_feedback_id = ?, gloss = ?
-				  WHERE lemma = ? AND pos = ? AND lang = ?`,
-				e.source, e.priority, e.feedback, e.gloss, e.lemma, e.pos, e.lang,
+				  WHERE lemma = ? AND pos = ? AND lang = ? AND source = ? AND parse_feedback_id = ?`,
+				e.source, e.priority, e.feedback, e.gloss, e.lemma, e.pos, e.lang, SourceCustomOverrides, feedbackID,
 			); err != nil {
-				return 0, err
+				return false, err
 			}
-			restored++
 		case e.kind == "lemma":
 			if _, err := tx.Exec(
-				`DELETE FROM lemmas WHERE lemma = ? AND pos = ? AND lang = ? AND source = ?`,
-				e.lemma, e.pos, e.lang, SourceCustomOverrides,
+				`DELETE FROM lemmas WHERE lemma = ? AND pos = ? AND lang = ? AND source = ? AND parse_feedback_id = ?`,
+				e.lemma, e.pos, e.lang, SourceCustomOverrides, feedbackID,
 			); err != nil {
-				return 0, err
+				return false, err
 			}
 		case e.kind == "form" && e.existed == 1:
 			if _, err := tx.Exec(
 				`UPDATE forms SET source = ?, source_priority = ?, parse_feedback_id = ?, feats = ?
-				  WHERE form = ? AND lang = ? AND lemma = ? AND pos = ?`,
-				e.source, e.priority, e.feedback, e.feats, e.form, e.lang, e.lemma, e.pos,
+				  WHERE form = ? AND lang = ? AND lemma = ? AND pos = ? AND source = ? AND parse_feedback_id = ?`,
+				e.source, e.priority, e.feedback, e.feats, e.form, e.lang, e.lemma, e.pos, SourceCustomOverrides, feedbackID,
 			); err != nil {
-				return 0, err
+				return false, err
 			}
-			restored++
 		default:
 			if _, err := tx.Exec(
-				`DELETE FROM forms WHERE form = ? AND lang = ? AND lemma = ? AND pos = ? AND source = ?`,
-				e.form, e.lang, e.lemma, e.pos, SourceCustomOverrides,
+				`DELETE FROM forms WHERE form = ? AND lang = ? AND lemma = ? AND pos = ? AND source = ? AND parse_feedback_id = ?`,
+				e.form, e.lang, e.lemma, e.pos, SourceCustomOverrides, feedbackID,
 			); err != nil {
-				return 0, err
+				return false, err
 			}
 		}
 	}
 
 	_, err = tx.Exec(`DELETE FROM parse_feedback_override_backup WHERE parse_feedback_id = ?`, feedbackID)
-	return restored, err
+	return len(entries) != 0, err
 }
 
 // checkOverrideAgainstGold implements the correction-loop Phase 4 guard.
