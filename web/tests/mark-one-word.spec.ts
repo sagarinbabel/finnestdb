@@ -102,12 +102,13 @@ test('known and ignore, on and off, match a full redraw and leave the other rows
   await openResults(page, 'words');
   await rememberNodes(page);
 
-  // Both rows of the word follow, and so do its tokens in the text.
+  // Only this inflection and its tokens become known. Ignore still applies to both.
   await known(page, 'Kissa').click();
   await expect(known(page, 'Kissa')).toHaveText('Known');
-  await expect(known(page, 'kissan')).toHaveText('Known');
+  await expect(known(page, 'kissan')).toHaveText('Unknown');
   await expect(known(page, 'Kissa')).toHaveAttribute('data-tooltip', 'Mark as unknown');
-  await expect(token(page, 'kissan')).toHaveClass(/is-known/);
+  await expect(token(page, 'Kissa')).toHaveClass(/is-known/);
+  await expect(token(page, 'kissan')).toHaveClass(/is-new/);
   await settled(page);
   await expectSameAsFullRedraw(page);
 
@@ -121,7 +122,7 @@ test('known and ignore, on and off, match a full redraw and leave the other rows
 
   // Back to unknown, from each of the two states.
   await ignore(page, 'nukkuu').click();
-  await expect(ignore(page, 'nukkuu')).toHaveAttribute('data-tooltip', 'Ignore');
+  await expect(ignore(page, 'nukkuu')).toHaveAttribute('data-tooltip', 'Ignore all forms of this meaning');
   await known(page, 'juoksee').click();
   await expect(known(page, 'juoksee')).toHaveText('Unknown');
   await settled(page);
