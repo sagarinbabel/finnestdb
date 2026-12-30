@@ -1071,10 +1071,7 @@ function forgetLearnerLists() {
     closeCorrectionModal();
     closeReadPopover();
     clearPendingDeck();
-    try {
-        sessionStorage.removeItem(LAST_PARSE_KEY);
-    }
-    catch { }
+    clearLastParse();
     clearResultsDom();
     renderChapterNav();
     renderResultsSaveState();
@@ -1336,7 +1333,7 @@ function renderRoute() {
         // them back to /inspect rather than leaving the shell empty.
         void (async () => {
             const session = learnerSession;
-            if (!await restoreLastParse() && sameLearner(session)) {
+            if (!await restoreLastParse() && sameLearner(session) && currentRoute() === '/results' && !state.currentResults) {
                 // Anonymous visitors can't reach /inspect (sign-in gated); send
                 // them back to the landing parse form instead.
                 window.location.hash = state.role === 'anon' ? '#/' : '#/inspect';
@@ -2224,20 +2221,35 @@ function renderOfficialDecksTab() {
         </article>`;
     }).join('');
 }
+// The Official list is cached separately from the dashboard. Tell the other
+// tabs only that the catalog changed, never the title or the learner's ID.
+const OFFICIAL_CHANGED = 'finnestdb:officialChanged';
+let officialRequest = 0;
+function refreshOfficialDecks() {
+    ++officialRequest;
+    state.officialDecksLoaded = false;
+    if (state.user && currentRoute() === '/decks/official')
+        renderRoute();
+}
+window.addEventListener('storage', event => {
+    if (event.key === OFFICIAL_CHANGED && event.newValue)
+        refreshOfficialDecks();
+});
 async function loadOfficialDecks() {
     const session = learnerSession;
+    const request = ++officialRequest;
     try {
         const resp = await fetch('/api/decks/public', { credentials: 'same-origin' });
         if (!resp.ok)
             throw new Error(await resp.text() || 'Failed to load official decks');
         const data = await resp.json();
-        if (!sameLearner(session))
+        if (!sameLearner(session) || request !== officialRequest)
             return;
         state.officialDecks = data.decks || [];
         state.officialDecksLoaded = true;
     }
     catch (err) {
-        if (!sameLearner(session))
+        if (!sameLearner(session) || request !== officialRequest)
             return;
         // Surface the failure via toast but DON'T wipe state.officialDecks or
         // mark the cache as loaded - wiping would render the misleading
@@ -4621,11 +4633,10 @@ async function epubWithoutPictures(file) {
 }
 // Upload an EPUB to /api/import/extract and return its parsed structure, or
 // null on failure (caller surfaces toast).
-async function uploadEpubForExtraction(file) {
-    const session = learnerSession;
+async function uploadEpubForExtraction(file, current) {
     const form = new FormData();
     form.append('file', await epubWithoutPictures(file));
-    if (!sameLearner(session))
+    if (!current())
         return null;
     try {
         const resp = await fetch('/api/import/extract', {
@@ -4633,11 +4644,11 @@ async function uploadEpubForExtraction(file) {
             credentials: 'same-origin',
             body: form,
         });
-        if (!sameLearner(session))
+        if (!current())
             return null;
         if (!resp.ok) {
             const msg = await resp.text();
-            if (!sameLearner(session))
+            if (!current())
                 return null;
             showToast(msg || 'Failed to extract EPUB.', 'error');
             return null;
@@ -4645,7 +4656,7 @@ async function uploadEpubForExtraction(file) {
         return await resp.json();
     }
     catch (err) {
-        if (!sameLearner(session))
+        if (!current())
             return null;
         showToast(err?.message || 'EPUB upload failed.', 'error');
         return null;
@@ -4857,11 +4868,15 @@ function synthesizeChapterResponse(parent, chapter) {
         words: chapter.words,
     };
 }
+// A slow extraction and a local file read may finish in either order. The
+// text area identifies the form across both the file picker and drop zone.
+const latestFile = new WeakMap();
 // Drop the held EPUB from THIS form and re-enable normal textarea editing.
 // Results-page state (state.resultsEpub + chapter cache) is left alone since
 // the user might still be reading the prior parse's results; the next Parse
 // press is what invalidates them.
 function clearLoadedEpub(els, gateInspectButton) {
+    latestFile.delete(els.text);
     els.loadedEpub = null;
     renderLoadedPill(els, gateInspectButton);
     hideChapterList(els);
@@ -4879,9 +4894,14 @@ function clearLoadedEpub(els, gateInspectButton) {
 async function loadFileIntoForm(els, file, gateInspectButton) {
     const session = learnerSession;
     const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.epub') && els.loadedEpub)
+        clearLoadedEpub(els, gateInspectButton);
+    const selection = Symbol();
+    latestFile.set(els.text, selection);
+    const current = () => sameLearner(session) && latestFile.get(els.text) === selection;
     if (lower.endsWith('.epub')) {
-        const data = await uploadEpubForExtraction(file);
-        if (!sameLearner(session))
+        const data = await uploadEpubForExtraction(file, current);
+        if (!current())
             return;
         if (!data)
             return;
@@ -4922,18 +4942,16 @@ async function loadFileIntoForm(els, file, gateInspectButton) {
     }
     // .txt / .md and unknown extensions - read client-side and populate the
     // textarea, dropping any previously held EPUB on this form.
-    if (els.loadedEpub)
-        clearLoadedEpub(els, gateInspectButton);
     try {
         const raw = await file.text();
-        if (!sameLearner(session))
+        if (!current())
             return;
         els.text.value = raw.slice(0, MAX_CHARS);
         updateCharCount(els);
         maybeAutoSwitchFromIngest(els, gateInspectButton, 'file');
     }
     catch (err) {
-        if (!sameLearner(session))
+        if (!current())
             return;
         showToast(err?.message || 'Could not read file.', 'error');
     }
@@ -5024,6 +5042,7 @@ function initInspectForm() {
     if (!els)
         return;
     els.text.addEventListener('input', () => {
+        latestFile.delete(els.text);
         updateCharCount(els);
         updateLangWarning(els, true);
         autoGrowTextarea(els.text);
@@ -5088,6 +5107,7 @@ function initWorkbenchForm() {
         buttons.forEach((button, i) => { button.disabled = false; button.textContent = labels[i]; });
     });
     els.text.addEventListener('input', () => {
+        latestFile.delete(els.text);
         updateCharCount(els);
         updateLangWarning(els, false);
     });
@@ -5200,12 +5220,6 @@ async function runParse(els, parserMode, context, activeBtnId) {
         activeBtn.disabled = true;
         activeBtn.textContent = 'Parsing…';
     }
-    // Fresh top-level parse - drop any per-chapter cache from a previous
-    // EPUB. Whole-book result is re-cached below once the request returns,
-    // and per-chapter entries are seeded from response.chapters when the
-    // EPUB path is used.
-    state.epubChapterCache.clear();
-    state.activeChapterIdx = null;
     // When an EPUB is loaded, send the chapter array so the server can
     // produce per-chapter Words in a single response. Plain-text parses still
     // send `text`. Server rejects both being populated, so they're mutually
@@ -5246,25 +5260,8 @@ async function runParse(els, parserMode, context, activeBtnId) {
         if (!sameLearner(session))
             return;
         state.currentSourceText = text;
-        if (epub) {
-            state.resultsEpub = epub;
-            state.epubChapterCache.set(-1, data);
-            state.activeChapterIdx = -1;
-            // Seed per-chapter cache from the single response so chapter
-            // clicks render instantly with no extra /api/parse round-trip.
-            // Each chapter's words match what a stand-alone /api/parse for
-            // that chapter would have returned, modulo learning_state which
-            // is already applied server-side for both whole-book and per-
-            // chapter Words.
-            if (data.chapters) {
-                data.chapters.forEach((ch, idx) => {
-                    state.epubChapterCache.set(idx, synthesizeChapterResponse(data, ch));
-                });
-            }
-        }
-        else {
-            state.resultsEpub = null;
-        }
+        setResultsBook(data, epub);
+        persistLastParse(data, preview, parserMode, context);
         if (isReadingPageShown(text))
             keepReadingPlace();
         showResults(data, preview, parserMode, context);
@@ -6685,10 +6682,13 @@ function showResults(data, textPreview, parserMode, context, readText = state.cu
     // Re-apply role visibility so admin-only pills/cells show correctly.
     applyRoleVisibility();
     if (context !== 'deck') {
-        // Persist the parse so a hard refresh on /results doesn't drop the user
-        // onto an empty page. Deck detail handles its own refresh by re-fetching
-        // from /api/decks/:id, so we skip that context here.
-        persistLastParse(data, preview, parserMode, context);
+        // Moving through the book must not serialize all its words on each click.
+        if (state.resultsEpub) {
+            try {
+                sessionStorage.setItem(LAST_CHAPTER_KEY, String(state.activeChapterIdx));
+            }
+            catch { }
+        }
         navigate('/results');
     }
 }
@@ -6793,24 +6793,57 @@ function initResultsExport() {
     document.getElementById('results-copy-list')?.addEventListener('click', () => void copyWordList());
     document.getElementById('results-download-csv')?.addEventListener('click', downloadWordListCSV);
 }
+function setResultsBook(data, epub) {
+    state.resultsEpub = epub;
+    state.epubChapterCache.clear();
+    state.activeChapterIdx = epub ? -1 : null;
+    if (!epub)
+        return;
+    state.epubChapterCache.set(-1, data);
+    data.chapters?.forEach((ch, idx) => {
+        state.epubChapterCache.set(idx, synthesizeChapterResponse(data, ch));
+    });
+}
 const LAST_PARSE_KEY = 'finnestdb:lastParse:v1';
-function persistLastParse(data, textPreview, parserMode, context) {
+const LAST_CHAPTER_KEY = 'finnestdb:lastChapter';
+function clearLastParse() {
     try {
-        const payload = {
-            owner: state.user?.id || null,
-            login: historyView(),
-            data,
-            textPreview,
-            parserMode,
-            context,
-            sourceText: state.currentSourceText,
-            readText: state.currentReadText === state.currentSourceText ? undefined : state.currentReadText,
-        };
+        sessionStorage.removeItem(LAST_PARSE_KEY);
+        sessionStorage.removeItem(LAST_CHAPTER_KEY);
+    }
+    catch { }
+}
+function persistLastParse(data, textPreview, parserMode, context) {
+    // setItem preserves the old value on a quota error. Never bring back
+    // someone else's book (or the learner's previous text) on refresh.
+    clearLastParse();
+    const payload = {
+        owner: state.user?.id || null,
+        login: historyView(),
+        data,
+        textPreview,
+        parserMode,
+        context,
+        sourceText: state.resultsEpub ? '' : state.currentSourceText,
+        epub: state.resultsEpub || undefined,
+    };
+    try {
         sessionStorage.setItem(LAST_PARSE_KEY, JSON.stringify(payload));
+        return;
     }
     catch {
-        // Quota exceeded or sessionStorage unavailable - silently skip; the
-        // page will just be empty after refresh, same as before.
+        // Large dictionary replies can exceed the tab's quota. For a signed-in
+        // reader keep the input alone and rebuild on refresh, never on a click.
+        if (payload.owner) {
+            delete payload.data;
+            payload.lang = data.lang;
+            try {
+                sessionStorage.setItem(LAST_PARSE_KEY, JSON.stringify(payload));
+                return;
+            }
+            catch { }
+        }
+        showToast('This tab cannot remember these results. Reloading will lose them.', 'info');
     }
 }
 async function hydrateLearningStates(data) {
@@ -6845,16 +6878,13 @@ async function hydrateLearningStates(data) {
                 states.set(lemmaStateKey(data.lang, item.lemma, item.pos), item.status);
             }
         }
+        const refresh = (word) => ({
+            ...word, learning_state: states.get(lemmaStateKey(data.lang, word.lemma, word.pos)),
+        });
         return {
             ...data,
-            words: data.words.map(word => {
-                const refreshed = { ...word };
-                delete refreshed.learning_state;
-                const status = states.get(lemmaStateKey(data.lang, word.lemma, word.pos));
-                if (status)
-                    refreshed.learning_state = status;
-                return refreshed;
-            }),
+            words: data.words.map(refresh),
+            chapters: data.chapters?.map(ch => ({ ...ch, words: ch.words.map(refresh) })),
         };
     }
     catch {
@@ -6868,14 +6898,14 @@ function readLastParse() {
         if (!raw)
             return null;
         const parsed = JSON.parse(raw);
-        if (!parsed?.data || !parsed.context)
+        if (!parsed?.context || (!parsed.data && !(parsed.owner && parsed.lang)))
             return null;
         // Anonymous demo text may enter its first login. Signed-in source
         // text may only return to the login that saved it, including on reload.
         if ((parsed.owner === null && parsed.context === 'landing')
             || (parsed.owner === state.user?.id && parsed.login === historyView()))
             return parsed;
-        sessionStorage.removeItem(LAST_PARSE_KEY);
+        clearLastParse();
         return null;
     }
     catch {
@@ -6900,12 +6930,58 @@ async function restoreLastParse() {
     const payload = readLastParse();
     if (!payload)
         return false;
-    // Refresh only learning_state. Re-posting to /api/parse would create a new
-    // parse_sessions row for authenticated users, making refresh a write.
-    const fresh = await hydrateLearningStates(payload.data);
-    if (!sameLearner(session))
+    const route = currentRoute();
+    const previous = state.currentResults;
+    const epub = payload.epub || null;
+    const source = epub ? epub.fullText.trim() : payload.sourceText;
+    let fresh;
+    if (payload.data) {
+        fresh = await hydrateLearningStates(payload.data);
+    }
+    else {
+        // Inspect is stateless. Only a save or feedback creates a History entry.
+        if (!sameLearner(session) || !payload.owner || !source || source.length > MAX_CHARS)
+            return false;
+        const body = { lang: payload.lang, parser: payload.parserMode };
+        try {
+            const resp = await fetch('/api/parse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify(epub
+                    ? { ...body, chapters: epub.chapters.map(({ title, text }) => ({ title, text })) }
+                    : { ...body, text: source }),
+            });
+            if (!resp.ok)
+                throw new Error();
+            fresh = await resp.json();
+        }
+        catch {
+            if (sameLearner(session))
+                showToast('Could not reload this text. Please reopen it in Inspect.', 'error');
+            return false;
+        }
+    }
+    if (!sameLearner(session) || currentRoute() !== route || previous !== state.currentResults)
         return false;
-    state.currentSourceText = payload.sourceText || '';
+    state.currentSourceText = source;
+    setResultsBook(fresh, epub);
+    // An anonymous demo carried through sign-in now belongs to this login.
+    if (payload.owner === null && state.user)
+        persistLastParse(fresh, payload.textPreview, payload.parserMode, payload.context);
+    if (epub) {
+        let idx = -1;
+        try {
+            idx = Number(sessionStorage.getItem(LAST_CHAPTER_KEY) ?? -1);
+        }
+        catch { }
+        const chapter = state.epubChapterCache.get(idx);
+        if (epub.chapters[idx] && chapter) {
+            state.activeChapterIdx = idx;
+            showResults(chapter, epub.chapters[idx].title, payload.parserMode, payload.context, epub.chapters[idx].text);
+            return true;
+        }
+    }
     showResults(fresh, payload.textPreview, payload.parserMode, payload.context, payload.readText);
     return true;
 }
@@ -6959,6 +7035,7 @@ async function loadDeckDetail(deckID) {
             parse_duration_ms: 0,
             words: data.words,
         };
+        setResultsBook(parseResponse, null);
         showResults(parseResponse, data.title, data.parser || 'custom', 'deck');
         void loadDeckComprehension(deckID);
     }
@@ -8132,6 +8209,7 @@ async function handleDeckListClick(e) {
     }
     const renameDeckID = target.getAttribute('data-rename-deck');
     if (renameDeckID) {
+        const session = learnerSession;
         const deckID = Number(renameDeckID);
         const deck = getDeckByID(deckID);
         if (!deck)
@@ -8143,7 +8221,7 @@ async function handleDeckListClick(e) {
             initialValue: deck.title,
             confirmLabel: 'Rename',
         }))?.trim();
-        if (!title || title === deck.title)
+        if (!sameLearner(session) || !title || title === deck.title)
             return;
         try {
             const resp = await fetch(`/api/decks/${deckID}`, {
@@ -8154,13 +8232,25 @@ async function handleDeckListClick(e) {
             });
             if (!resp.ok)
                 throw new Error(await resp.text() || 'Rename failed');
+            if (!sameLearner(session))
+                return;
             const renamed = getDeckByID(deckID); // a recount may have replaced the list
             if (renamed)
                 renamed.title = title;
+            if (deck.is_public) {
+                refreshOfficialDecks();
+                try {
+                    localStorage.setItem(OFFICIAL_CHANGED, '1');
+                    localStorage.removeItem(OFFICIAL_CHANGED);
+                }
+                catch { /* other tabs will refresh on reload */ }
+            }
             showSavedChange();
             showToast('Deck renamed.', 'success');
         }
         catch (err) {
+            if (!sameLearner(session))
+                return;
             showToast(err.message || 'Rename failed.', 'error');
         }
         return;

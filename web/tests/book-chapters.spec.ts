@@ -103,6 +103,7 @@ test('Save and feedback keep the whole book while a chapter is on show, also aft
 
   await page.reload();
   await expectRead(page, 'Dog', ['Dog', 'Koira haukkuu.']);
+  await expect(page.locator('#results-chapter-nav .chapter-nav-label')).toHaveText(['📖 Whole book', 'Cat', 'Blank', 'Dog']);
 
   await page.locator('#results-save-toggle').click();
   await page.locator('#results-deck-title').fill('Pets');
@@ -120,4 +121,127 @@ test('a new text after a chapter shows its own text', async ({ page }) => {
   await page.locator('#inspect-text').fill('Lintu laulaa.');
   await page.getByRole('button', { name: 'Parse text' }).click();
   await expectRead(page, 'Lintu', ['Lintu laulaa.']);
+});
+
+test('a large book replaces the older result even when the parsed response exceeds tab storage', async ({ page }) => {
+  const sent = await openBook(page);
+  await page.goto('/#/inspect');
+  await page.locator('.loaded-clear').click();
+
+  const first = 'Kissa. '.repeat(60_000).trim();
+  const second = 'Koira haukkuu.';
+  const source = first + '\n\n' + second;
+  const parts = [{ title: 'First', text: first }, { title: 'Second', text: second }];
+  await page.route('**/api/import/extract', route => route.fulfill({ json: {
+    text: source, char_count: source.length, book_title: 'Long book',
+    chapters: parts.map(p => ({ ...p, char_count: p.text.length })),
+  } }));
+  await page.route('**/api/parse', route => {
+    const { chapters } = route.request().postDataJSON();
+    expect(chapters).toEqual(parts);
+    return route.fulfill({ json: {
+      lang: 'FI', total_tokens: 60_002, parse_duration_ms: 1,
+      words: rows([['kissa', 'NOUN', 'Kissa'], ['koira', 'NOUN', 'Koira']]),
+      chapters: parts.map((part, idx) => ({
+        title: part.title, token_count: idx ? 2 : 60_000,
+        words: rows([idx ? ['koira', 'NOUN', 'Koira'] : ['kissa', 'NOUN', 'Kissa']]),
+      })),
+      // Model a large dictionary response without rendering a huge table.
+      padding: 'x'.repeat(5_300_000),
+    } });
+  });
+  await page.locator('#inspect-file').setInputFiles({
+    name: 'long.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('book'),
+  });
+  await expect(page.locator('.loaded-filename').first()).toHaveText('Long book');
+  await page.locator('#inspect-submit').click();
+  await expect(page.locator('#results-title')).toContainText('Long book');
+
+  await page.reload();
+  await expect(page.locator('#results-title')).toContainText('Long book');
+  await choose(page, 1);
+  await expectRead(page, 'Second', [second]);
+  await page.reload();
+  await expectRead(page, 'Second', [second]);
+  await choose(page, -1);
+  await expect(page.locator('#results-title')).toContainText('Long book');
+  await page.locator('#results-save-toggle').click();
+  await page.locator('#results-deck-title').fill('Long book');
+  await page.locator('#results-save-submit').click();
+  await expect.poll(() => sent.decks.length).toBe(1);
+  expect(sent.decks[0].text).toBe(source);
+});
+
+test('if even the source cannot be cached, refresh never opens the previous text', async ({ page }) => {
+  await openBook(page);
+  await page.goto('/#/inspect');
+  await page.locator('.loaded-clear').click();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+  });
+  await page.locator('#inspect-text').fill('Lintu laulaa.');
+  await page.locator('#inspect-submit').click();
+  await expect(page.locator('#results-title')).toContainText('Lintu');
+  await page.reload();
+  await expect(page.locator('#inspect-page')).toHaveClass(/active/);
+  await expect(page.locator('#results-title')).not.toContainText('Pets');
+});
+
+test('a late EPUB extraction cannot replace a newer file', async ({ page }) => {
+  await openBook(page);
+  await page.goto('/#/inspect');
+  await page.locator('.loaded-clear').click();
+  let release!: () => void;
+  await page.route('**/api/import/extract', async route => {
+    await new Promise<void>(resolve => { release = resolve; });
+    await route.fulfill({ json: {
+      text: bookText, book_title: 'Slow book',
+      chapters: chapters.map(ch => ({ ...ch, char_count: ch.text.length })),
+    } });
+  });
+  const input = page.locator('#inspect-file');
+  await input.setInputFiles({ name: 'slow.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('book') });
+  await expect.poll(() => !!release).toBe(true);
+  await input.setInputFiles({ name: 'new.txt', mimeType: 'text/plain', buffer: Buffer.from('Lintu laulaa.') });
+  await expect(page.locator('#inspect-text')).toHaveValue('Lintu laulaa.');
+  const received = page.waitForResponse('**/api/import/extract');
+  release();
+  await (await received).finished();
+  await page.locator('#inspect-submit').click();
+  await expectRead(page, 'Lintu', ['Lintu laulaa.']);
+});
+
+test('a restored chapter uses the current known words from the whole book lookup', async ({ page }) => {
+  await openBook(page);
+  await choose(page, 2);
+  await expect(page.locator('#results-title')).toContainText('Dog');
+  await page.route('**/api/lemma-states', route => route.fulfill({ json: {
+    states: [{ lemma: 'koira', pos: 'NOUN', status: 'known' }],
+  } }));
+  await page.reload();
+  await expectRead(page, 'Dog', ['Dog', 'Koira haukkuu.']);
+  await expect(page.locator('#read-text .read-token', { hasText: 'Koira' })).toHaveClass(/is-known/);
+});
+
+test('a source-only fallback cannot reparse another learner’s book on reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'finnestdb:lastParse:v1' && JSON.parse(value).data) throw new DOMException('Full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  await openBook(page);
+  expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toContain('Kissa');
+  await page.route('**/api/me*', route => route.fulfill({ json: {
+    authenticated: true, user: { id: 2, email: 'bob@example.com', is_admin: false },
+    dashboard: { decks: [] }, languages: { learning: ['FI'], active: 'FI', stats: {} },
+  } }));
+  const parses: string[] = [];
+  page.on('request', req => { if (req.url().endsWith('/api/parse')) parses.push(req.url()); });
+  await page.reload();
+  await expect(page.locator('#inspect-page')).toHaveClass(/active/);
+  expect(parses).toEqual([]);
+  expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastChapter'))).toBeNull();
 });
