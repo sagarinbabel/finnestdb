@@ -114,3 +114,46 @@ func TestDeleteAccountIgnoresTheSessionParameter(t *testing.T) {
 		t.Fatalf("deleted account still signed in: %v", me)
 	}
 }
+
+// A partial cleanup is not a deletion receipt. The account has lost access,
+// so the browser must still clear private views and both session cookies.
+func TestDeleteAccountInterruptedAfterRevocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "interrupted.db")
+	db, err := store.NewDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mux := newTestMux(t, NewAPI(db))
+	cookies := loginAndReturnCookies(t, mux, "interrupted@example.com")
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i < 30000)
+		INSERT INTO cards(user_id,lang,surface_norm,lemma,pos)
+		SELECT (SELECT id FROM users WHERE email='interrupted@example.com'),'FI','sana'||i,'sana'||i,'NOUN' FROM seq;
+		CREATE TRIGGER stop_delete BEFORE DELETE ON cards BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	req := requestWithCookies(httptest.NewRequest(http.MethodDelete, "/api/me", nil), cookies)
+	req.Header.Set("Origin", "http://example.com")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted || strings.TrimSpace(rec.Body.String()) != `{"status":"deleting"}` {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	cleared := rec.Result().Cookies()
+	if len(cleared) != 2 {
+		t.Fatalf("expired cookies=%d", len(cleared))
+	}
+	for _, c := range cleared {
+		if c.MaxAge >= 0 || c.Value != "" {
+			t.Errorf("%s not cleared", c.Name)
+		}
+	}
+	if _, m := getMe(t, mux, "?session=1", cookies); m["authenticated"] != false {
+		t.Error("original session still authenticated")
+	}
+}

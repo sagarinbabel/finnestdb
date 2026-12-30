@@ -335,6 +335,11 @@ func NewDB(dbPath string) (*DB, error) {
 		return nil, err
 	}
 
+	if err := store.resumeAccountDeletions(); err != nil {
+		db.Close()
+		return nil, err
+	}
+
 	// Report (never repair, and never fail) the references the pre-enforcement
 	// era left behind. Failing here would refuse to open a database the app
 	// opened fine yesterday; repairing here would mean silent destructive
@@ -444,6 +449,10 @@ func (d *DB) initSchema() error {
 		email_verified INTEGER DEFAULT 0,
 		is_admin INTEGER DEFAULT 0,
 		settings_json TEXT DEFAULT '{"new_per_day":20,"retention":0.9,"theme":"system","learning_languages":["FI","ET"],"active_language":"FI"}'
+	);
+
+	CREATE TABLE IF NOT EXISTS pending_account_deletions (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 	);
 
 	CREATE TABLE IF NOT EXISTS write_receipts (
@@ -1590,7 +1599,7 @@ func (d *DB) GetUserByID(userID int64) (*User, error) {
 
 	err := d.db.QueryRow(
 		`SELECT id, email, email_verified, is_admin, password_hash, settings_json
-		 FROM users WHERE id = ?`,
+		 FROM users WHERE id = ? AND id NOT IN (SELECT user_id FROM pending_account_deletions)`,
 		userID,
 	).Scan(&user.ID, &user.Email, &user.EmailVerified, &user.IsAdmin, &user.PasswordHash, &settingsJSON)
 	if err != nil {
@@ -1630,10 +1639,19 @@ func (d *DB) SetUserPassword(userID int64, passwordHash string) error {
 // CreateSession persists a session row keyed on tokenHash with the given
 // expiry. The raw token must NOT be passed in.
 func (d *DB) CreateSession(userID int64, tokenHash string, expiresAt time.Time) error {
-	_, err := d.db.Exec(
-		`INSERT INTO user_sessions (user_id, token_hash, expires_at) VALUES (?, ?, ?)`,
+	// A login that checked its password before revocation must not resurrect access.
+	result, err := d.db.Exec(
+		`INSERT INTO user_sessions (user_id, token_hash, expires_at)
+		 SELECT ?1, ?2, ?3 WHERE ?1 NOT IN (SELECT user_id FROM pending_account_deletions)`,
 		userID, tokenHash, expiresAt.UTC(),
 	)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 
@@ -1727,7 +1745,7 @@ func (d *DB) RevokeAllSessionsForUser(userID int64) (int64, error) {
 func (d *DB) ListUsers() ([]User, error) {
 	rows, err := d.db.Query(
 		`SELECT id, email, email_verified, is_admin, password_hash, settings_json
-		 FROM users ORDER BY id`)
+		 FROM users WHERE id NOT IN (SELECT user_id FROM pending_account_deletions) ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1762,6 +1780,26 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 	}
 	defer tx.Rollback()
 
+	if err := deleteAccountLinks(tx, userID); err != nil {
+		return err
+	}
+	large, err := largeAccount(tx, userID)
+	if err != nil {
+		return err
+	}
+	if !large {
+		return deleteAccountRows(tx, userID)
+	}
+	if err := revokeForDeletion(tx, userID); err != nil {
+		return err
+	}
+	if err := d.finishAccountDeletion(userID); err != nil {
+		return fmt.Errorf("%w: %w", ErrDeletionPending, err)
+	}
+	return nil
+}
+
+func deleteAccountLinks(tx *sql.Tx, userID int64) error {
 	if _, err := tx.Exec(`
 		UPDATE parse_feedback
 		   SET reviewed_by_user_id = NULL
@@ -1799,6 +1837,20 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 		userID, userID); err != nil {
 		return err
 	}
+	for _, table := range []string{
+		"user_known_lemmas",
+		"user_ignored_lemmas",
+		"user_sessions",
+		"parse_sessions",
+	} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func deleteAccountRows(tx *sql.Tx, userID int64) error {
 	if _, err := tx.Exec(`
 		DELETE FROM occurrence
 		 WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)`,
@@ -1835,16 +1887,6 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 	}
 	if _, err := tx.Exec(`DELETE FROM cards WHERE user_id = ?`, userID); err != nil {
 		return err
-	}
-	for _, table := range []string{
-		"user_known_lemmas",
-		"user_ignored_lemmas",
-		"user_sessions",
-		"parse_sessions",
-	} {
-		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE user_id = ?`, userID); err != nil {
-			return err
-		}
 	}
 	result, err := tx.Exec(`DELETE FROM users WHERE id = ?`, userID)
 	if err != nil {
@@ -2286,11 +2328,17 @@ func (d *DB) DeckComprehension(userID, deckID int64, topN int) (*DeckComprehensi
 
 func createDeck(q sqlReadWriter, userID int64, title, lang string, isPublic bool) (int64, error) {
 	result, err := q.Exec(
-		"INSERT INTO decks (user_id, title, lang, is_public) VALUES (?, ?, ?, ?)",
+		`INSERT INTO decks (user_id, title, lang, is_public)
+		 SELECT ?1, ?2, ?3, ?4 WHERE ?1 NOT IN (SELECT user_id FROM pending_account_deletions)`,
 		userID, title, lang, boolToInt(isPublic),
 	)
 	if err != nil {
 		return 0, err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return 0, err
+	} else if n == 0 {
+		return 0, sql.ErrNoRows
 	}
 	return result.LastInsertId()
 }
@@ -2746,7 +2794,8 @@ func (d *DB) UnsubscribeUserFromPublicDeck(userID, deckID int64) error {
 // the deck doesn't exist.
 func (d *DB) SetDeckIsPublic(deckID int64, isPublic bool) error {
 	result, err := d.db.Exec(
-		`UPDATE decks SET is_public = ? WHERE id = ?`,
+		`UPDATE decks SET is_public = ? WHERE id = ?
+		    AND user_id NOT IN (SELECT user_id FROM pending_account_deletions)`,
 		boolToInt(isPublic), deckID,
 	)
 	if err != nil {
@@ -2774,7 +2823,8 @@ func (d *DB) UpdateDeckTitleAndPublic(userID, deckID int64, title string, isPubl
 	defer tx.Rollback()
 
 	result, err := tx.Exec(
-		`UPDATE decks SET is_public = ? WHERE id = ?`,
+		`UPDATE decks SET is_public = ? WHERE id = ?
+		    AND user_id NOT IN (SELECT user_id FROM pending_account_deletions)`,
 		boolToInt(isPublic), deckID,
 	)
 	if err != nil {
@@ -5605,7 +5655,7 @@ func (d *DB) ensureUnicodeCardSurfaces() error {
 // (ensureLangScopedCardsTable is the model). For each legacy card the surface
 // is backfilled from the most frequent occurrence surface for that card's
 // (lang, lemma, pos) across the user's own + subscribed decks, falling back to
-// the lemma itself when no occurrence exists. MWE cards keep surface_norm='' -
+// the lemma itself when no occurrence exists. MWE cards keep surface_norm=” -
 // they key on mwe_id. card_state rows are preserved by carrying the same card
 // ids forward.
 //
