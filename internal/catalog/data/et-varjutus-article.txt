@@ -1,0 +1,1 @@
+Kuuvarjutus toimub siis, kui Maa on Päikese ja Kuu vahel ning Maa vari langeb Kuule. Päikesevarjutus leiab aset siis, kui Kuu on Maa ja Päikese vahel, ning Kuu vari langeb Maale ja varjab sellega päikese.

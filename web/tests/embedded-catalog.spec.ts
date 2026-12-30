@@ -42,7 +42,9 @@ async function mockCatalog(page: Page): Promise<void> {
             difficulty: 'easy',
             difficulty_review: 'pending',
             corpus_source: 'finnest-original',
-            license: 'CC0 1.0',
+            license: 'CC BY-SA 4.0',
+            source_url: 'https://example.org/source',
+            attribution: 'Example contributors',
             text_length: CATALOG_TEXT.length,
             word_count: 11,
           },
@@ -96,12 +98,16 @@ test('signed-in cold start: dashboard catalog -> pick text -> auto-parses and op
   const coldStart = page.locator('#dashboard-cold-start');
   await expect(coldStart).not.toHaveClass(/hidden/);
   await expect(page.locator('#dashboard-catalog')).toContainText('Kissa ikkunalla');
+  await expect(page.locator('#dashboard-catalog')).toContainText('Easy (estimated)');
+  await expect(page.locator('#dashboard-catalog a', { hasText: 'Source' })).toHaveAttribute('href', 'https://example.org/source');
   // With no known words, the card prompts import rather than showing coverage.
   await expect(page.locator('#dashboard-catalog')).toContainText('Import known words');
 
   // Pick the text: it opens like a book - parses immediately (no intermediate
   // Parse click) and lands on the results page's Read tab.
   await page.locator('#dashboard-catalog [data-catalog-id="fi-sample-story"]').click();
+  await expect(page.locator('#reading-credit')).toContainText('Example contributors');
+  await expect(page.locator('#reading-credit a', { hasText: 'CC BY-SA' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/');
 
   await expect(page.locator('#results-page')).toHaveClass(/active/);
   await expect(page.locator('#results-page')).toContainText('kissa');
