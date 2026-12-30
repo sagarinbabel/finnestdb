@@ -710,10 +710,10 @@ Snapshot. Refresh by running:
 gh pr list --state open --json number,title,headRefName --jq '.[] | "- #\(.number) `\(.headRefName)` - \(.title)"'
 ```
 
-Currently open as of 2026-06-01:
+Older work held separately from the [30 December local release](https://github.com/sagarinbabel/finnestdb/pull/351):
 
-- [#212](https://github.com/sagarinbabel/finnestdb/pull/212) `codex/swift-offline-migration-plan` - draft/parked Swift offline migration plan.
-- [#211](https://github.com/sagarinbabel/finnestdb/pull/211) `codex/correction-overlay-schema` - correction overlay schema; uniqueness-index feedback has been addressed on the PR branch and is awaiting review/CI.
+- [#212](https://github.com/sagarinbabel/finnestdb/pull/212) is a draft Swift offline plan for after launch. It conflicts with the documentation index.
+- [#211](https://github.com/sagarinbabel/finnestdb/pull/211) needs a language consistency check. With SQLite foreign keys enabled, the proposed schema accepted an Estonian correction pointing to a Finnish learning target. Require a regression test that rejects that pairing before merging.
 
 ## Research Goals
 
