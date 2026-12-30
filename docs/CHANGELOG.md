@@ -10,6 +10,16 @@ introduced or modified so the docs index stays navigable.
 records why we chose to change it that way. Where the same event appears
 in both files, both entries cross-link.
 
+## 2026-12-30 - Account changes, exact forms and 36 readings
+
+- [Deployment](DEPLOYMENT.md#learner-data-upgrade) records session guards,
+  legacy vocabulary, skipped-card restoration and paired rollback.
+- [Learner flows](USER_FLOWS.md), [terms](../CONTEXT.md) and
+  [review and coverage](srs-deck-spec.md) describe independent inflections.
+- [Review instructions](READING_REVIEW.md) and the [launch checklist](GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model)
+  distinguish the 30 new texts from the three earlier Finnish approvals.
+  [The launch ledger](../TODO.md) retains the outstanding human checks.
+
 ## 2026-12-30 - Local release and Estonian reading review
 
 The [launch ledger](../TODO.md#alpha-launch-issue-ledger) separates the 19

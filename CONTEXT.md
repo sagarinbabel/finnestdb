@@ -81,7 +81,7 @@ A curated Finnish or Estonian text offered to signed-in learners who do not yet 
 _Avoid_: fixture, seed deck, corpus row, agent-written prose by default
 
 **Embedded Catalog**:
-The checked-in catalog of curated **Embedded Texts**. It should be generated from local corpus tooling, store fast metadata separately from lazy-loaded full text, and cover FI/ET stories, articles, and poems across Easy/Medium/Hard buckets. Mechanism shipped 2026-07-04: `internal/catalog` embeds metadata (`catalog.json`) + one text fixture per entry via `go:embed`; `cmd/gencatalog` regenerates it deterministically (difficulty computed from a real custom-mode parse; the checked-in catalog must equal the generator's output); `GET /api/catalog` serves metadata + per-learner coverage and `GET /api/catalog/{id}/text` lazy-loads full text; both are signed-in. Initial coverage is honest, not the full 36-text matrix, and every entry carries `difficulty_review: "pending"` until human sanity-check.
+The checked-in catalog of curated **Embedded Texts**. It should be generated from local corpus tooling, store fast metadata separately from lazy-loaded full text, and cover FI/ET stories, articles, and poems across Easy/Medium/Hard buckets. Mechanism shipped 2026-07-04: `internal/catalog` embeds metadata (`catalog.json`) + one text fixture per entry via `go:embed`; `cmd/gencatalog` regenerates it deterministically (difficulty computed from a real custom-mode parse; the checked-in catalog must equal the generator's output); `GET /api/catalog` serves metadata + per-learner coverage and `GET /api/catalog/{id}/text` lazy-loads full text; both are signed-in. The 36 readings cover the matrix. Any entry without an explicit human rating displays an estimate.
 _Avoid_: broad corpus browser, runtime corpus dependency
 
 **Global Difficulty**:
@@ -94,7 +94,7 @@ catalog matrix still counts the three coarse buckets.
 _Avoid_: manual vibe label, silently discarding the computed value
 
 **Personalized Text Fit**:
-A learner-specific overlay for an **Embedded Text**, computed from the learner's known-word state when available. It answers "how much of this text do you likely already know?" while **Global Difficulty** remains the fallback when no known-word data exists. Current code computes this from lemma-backed state; the product direction is surface-first known vocabulary.
+A learner-specific overlay for an **Embedded Text**, computed from the learner's known-word state when available. It answers "how much of this text do you likely already know?" while **Global Difficulty** remains the fallback when no known-word data exists. Fit counts distinct form, lemma and part-of-speech combinations with confirmed evidence in the same language.
 _Avoid_: personalized global level
 
 **Anonymous Parser Demo**:
@@ -216,7 +216,7 @@ A learner-level suppression state for one `(language, lemma, POS)` entry that sh
 _Avoid_: deleted word
 
 **Known Lemma**:
-The current implementation's persisted known state for one `(language, lemma, POS)` entry in `user_known_lemmas`. Imports currently accept surface strings, resolve them through dictionary/FST fallback, and store the resolved lemma/POS. Treat this as existing implementation detail, not the final product abstraction.
+An older record with only a language, lemma and part of speech. The original inflection is unavailable. It is labelled Legacy and covers only the dictionary spelling of that meaning. New evidence in `user_known_lemmas` includes the submitted form and its normalized lookup key.
 _Avoid_: using this term as the product-facing synonym for known vocabulary
 
 **Custom Override**:
@@ -245,11 +245,11 @@ Scheduler" - they are distinct schedulers sharing one state column.
 - An **Inspect Parse** becomes a **Parse Session** only when the learner saves a **Deck** or submits **Parser Feedback**.
 - A **Deck** contains source sentences and occurrences of **Surface Forms**.
 - A **Surface Form** can resolve to one or more **Dictionary Entries**.
-- Product-target **Cards** belong to one **Learner** and a learner-visible **Surface Form** plus resolved sense/context, with **Dictionary Entries** linked as derived support. Current implementation-backed **Cards** belong to one **Learner** and one **Dictionary Entry**, and can be reviewed from multiple **Decks**.
-- **Known Surface Forms** are the target learner-known vocabulary evidence.
+- **Cards** for individual words belong to one learner, language, normalized form and meaning. The same card can appear in multiple decks.
+- **Known Surface Forms** record explicit learner evidence.
 - Ambiguous imported **Known Surface Forms** are resolved lazily through **Meaning Checks** into **Known Surface Senses** only when that surface appears in useful context.
 - **Review Maturity** is derived from **Card** review history and stays separate from **Known Surface Forms**.
-- Current implementation-backed **Known Lemmas** and **Ignored Lemmas** apply globally for the learner across decks.
+- **Known Surface Senses** apply across decks for the learner and language. **Ignored Lemmas** still cover every form of the ignored meaning.
 - Accepted lemma/POS **Parser Feedback** writes a **Custom Override**.
 - **Flag-Only Parser Feedback** is triage signal only until an admin turns it
   into a concrete accepted parser-identity correction.
@@ -271,7 +271,7 @@ Scheduler" - they are distinct schedulers sharing one state column.
 ## Flagged Ambiguities
 
 - "Parse page" has meant both learner **Inspect** and admin **Parser Workbench**. Use the precise term.
-- "Known word" can mean a surface form, a dictionary entry, or review maturity. Product logic should move toward **Known Surface Form** as explicit learner evidence and keep **Review Maturity** as derived scheduler evidence. When describing current schema behavior, say **Known Lemma** explicitly and note that it is implementation-backed.
+- Use **Known Surface Form** for explicit vocabulary evidence, **Known Surface Sense** for a confirmed meaning, and **Review Maturity** for scheduler evidence.
 - "Deck word count" is not necessarily unique surface forms. **Multi-Lemma Surfaces** can expand into multiple **Dictionary Entries**.
 - "Card identity" is now a launch-critical term. Public alpha should migrate review cards to the surface-form-in-context model before attaching real FSRS memory; do not build long-lived FSRS state on temporary lemma/POS card identity.
 - "Study this meaning" is a card-creation/retention action. In parse results, the UI should label it as "creates a review card when you save"; in saved deck/review contexts, label it as "creates/keeps a review card."

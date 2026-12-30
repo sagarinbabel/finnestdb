@@ -365,8 +365,7 @@ machine-written texts were replaced with real sources after a naturalness
 review of the agent-written sauna article found it stilted: `fi-sauna-article`
 (FI Wikipedia, CC BY-SA 4.0), `et-tallinn-vanalinn-article` (ET Wikipedia,
 CC BY-SA 4.0), `et-mesipuu-poem` ("Ta lendab mesipuu poole", Juhan Liiv, PD),
-and `et-linnu-keel-story` ("Linnu keel", Juhan Kunder, PD). The ET set now
-mirrors FI (one article + one story + one poem).
+and `et-linnu-keel-story` ("Linnu keel", Juhan Kunder, PD). That initial release had one article, one story and one poem per language.
 
 Owner acknowledgment (Sagar, 2026-07-04): CC BY-SA texts in the catalog are
 accepted - attribution must stay visible wherever the text is shown (rendered
@@ -418,9 +417,25 @@ is invisible to the lexical/structural signals, and article-genre texts look
 like the likeliest systematic miss. One-band misses in each direction on the
 two literary texts. Revisit weights once ~10 reviewed texts exist; consider a
 genre-aware prior. Per-learner Personalized Text
-Fit is a runtime set intersection of each entry's precomputed `(lemma, pos)`
-list against `user_known_lemmas`, computed in `/api/catalog`; it never touches
-the frozen difficulty label.
+Fit uses distinct normalized spelling, lemma and POS combinations with
+confirmed vocabulary in that language. A pending choice cannot raise fit.
+The global estimate remains independent of learner progress.
+
+**December 2026 selection.** There are 18 readings per language. Each genre
+has two in the lower band (Easy or Easy–Medium), two Medium and two in the
+upper band (Medium–Hard or Hard). The five individual labels remain visible.
+No Finnish selection currently scores strictly Easy. Recheck the distribution
+after human review. Keep the estimates honest if a reviewer changes a level.
+
+The [review packet](READING_REVIEW.md) links the 30 new texts without scores.
+Three Finnish ratings are approved. Sagar has 15 to rate. Michael Nock has
+[15 additions](https://github.com/sagarinbabel/finnestdb/pull/350#issuecomment-8221756528)
+and [three originals](https://github.com/sagarinbabel/finnestdb/issues/343).
+The [source register](../internal/catalog/specs.json) records editions,
+permanent revisions, excerpts, changes and terms. Retain the source and
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) credits with
+redistributed Wikimedia material. Check the original and opened reading on
+a narrow screen.
 
 Required before go-live:
 

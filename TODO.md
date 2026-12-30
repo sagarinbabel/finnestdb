@@ -1,6 +1,6 @@
 # FinnEst TODO - Status & Action Items
 
-_Current as of 2026-07-03 - see [docs/CHANGELOG.md](docs/CHANGELOG.md) for revisions._
+_Current as of 2026-12-30 - see [docs/CHANGELOG.md](docs/CHANGELOG.md) for revisions._
 
 ## Purpose
 
@@ -208,21 +208,17 @@ scope, not accidental creep. See Decisions 23-29.
       it means the product. Do not rename the local folder, `finnestdb.db`,
       module paths, historical file names, or GitHub URLs without an explicit
       engineering rename plan.
-- [ ] **Curated embedded text catalog**. Six texts are available. The target
-      is 36 licensed texts across both languages, with two stories, articles
-      and poems per difficulty band and language. Dashboard and Inspect
-      use `GET /api/catalog` for metadata and coverage, then load the selected
-      text from `GET /api/catalog/{id}/text`. The catalog uses published
-      sources with attribution. See the [difficulty model and reproduction
-      check](docs/GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model).
-      Sagar reviewed all three current Finnish readings, including the
-      [replacement Sauna article](https://github.com/sagarinbabel/finnestdb/commit/68a019e1ba8716c222a17308e705d281298a7afd).
-      [Human ratings](internal/catalog/reviews.json) take precedence over
-      computed difficulty. The three Estonian readings await Michael’s review.
-      Fill the remaining 30 slots and review the new texts before launch.
-- [ ] **Surface-first learner model** (card identity migrated to surface-form cards 2026-07-04 in PR #259; the surface-first known-vocabulary table remains open): preserve submitted known surface forms,
-      migrate alpha review identity to surface-form-in-context cards, and keep
-      lemma/POS/dictionary entries as derived support.
+- [x] **Licensed readings**. [The catalog](internal/catalog/specs.json) has
+      36 texts, six per genre in each language. The [release checklist](docs/GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model)
+      explains the three planning bands and five visible levels.
+- [ ] **Human difficulty review**. Sagar has reviewed the original three
+      Finnish texts. [Review the 15 additions per language](docs/READING_REVIEW.md)
+      and [the original three Estonian readings](https://github.com/sagarinbabel/finnestdb/issues/343).
+      Record only confirmed decisions, regenerate and recheck the balance.
+- [x] **Exact known forms**. Import and Inspect retain the spelling and
+      confirmed meaning. Review and coverage distinguish inflections.
+      [Legacy rows and rollback](docs/DEPLOYMENT.md#learner-data-upgrade)
+      require the matching database version.
 - [~] **Ambiguous meaning flow**: context-free imports resolve lazily in real
       sentences; parse-result checks are non-blocking until deck save; low or
       unmeasured parser confidence shows **Multiple possible meanings**. Add the
@@ -285,10 +281,11 @@ are covered by the local release. See [server and backup changes](https://github
 [books and deck consistency](https://github.com/sagarinbabel/finnestdb/pull/346),
 [account erasure](docs/DEPLOYMENT.md#learner-data-upgrade) and
 [browser behavior](docs/USER_FLOWS.md#reading-and-retrying).
-Public sign-up stays closed. Michael Nock has the [three Estonian readings](https://github.com/sagarinbabel/finnestdb/issues/343)
-for review. Record his ratings only after he replies, regenerate the catalog
-and check the result. All three current Finnish readings have approved
-ratings. The remaining 30 catalog entries need separate work.
+Public sign-up stays closed. [Sign-out](https://github.com/sagarinbabel/finnestdb/pull/348)
+protects replacement logins after a reload. [Exact forms](https://github.com/sagarinbabel/finnestdb/pull/349)
+and [the expanded catalog](https://github.com/sagarinbabel/finnestdb/pull/350)
+are included for local testing. Michael has the [Estonian review instructions](https://github.com/sagarinbabel/finnestdb/pull/350#issuecomment-8221756528).
+Keep the human walkthroughs and host checks open.
 
 **Resolved on the local candidate, 2026-12-28.** The two December blockers
 below no longer appear in the open ledger. Repeat the account and data checks
@@ -519,9 +516,9 @@ Open work, organized by area. Each entry is brief; follow cross-links for detail
         toward surface-form cards before attaching real FSRS state. Keep
         lemma/POS/dictionary entries as derived support. _(2026-07-04: cards keyed
         `(user, lang, surface_norm, lemma, pos)`; `ensureSurfaceScopedCardsTable`
-        migration preserves scheduler state; known/ignored/quarantine still key on
-        `(lemma, pos)` sense scope, surface-only quarantine also matches
-        `surface_norm`.)_
+        migration preserves scheduler state. Known forms use the same key
+        since December. Ignore remains meaning-wide, and surface-only
+        quarantine also matches `surface_norm`.)_
   - [x] For identical-looking surfaces with multiple supported meanings, create
         sense-aware surface cards and include a context sentence plus an explicit
         homograph note on the card, for example noun vs verb form. _(2026-07-04:
@@ -1058,7 +1055,7 @@ for up-to-date open work.**
    - [ ] Add clearer CSV/TSV guidance for learners exporting custom vocabulary lists.
    - [ ] Decide whether first-column parsing is enough or whether quoted CSV needs a real parser.
    - [ ] Support Anki `.apkg` upload as a separate offline path.
-   - [ ] Move known-word modeling toward surface-first storage. Today imports submit surface strings but persist resolved `(lemma, pos)` rows in `user_known_lemmas`; the product target is to preserve the exact surface forms the learner says they know, with lemma/POS resolution as derived evidence.
+   - [x] Preserve submitted forms with source and confirmed meaning. An ambiguous spelling remains pending until explicitly confirmed.
    - Surasura imports known vocabulary from Anki, Migaku, and Jiten.moe to bootstrap the user's known-word state; same idea applies here so coverage metrics and new-card selection are useful from day one.
 
 13. **Comprehension prediction per deck**

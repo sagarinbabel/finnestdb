@@ -203,14 +203,11 @@ Keep `content selection` separate from `card identity`.
 
 ## Proposed schema direction
 
-The current schema already has good primitives for deck-backed parsed content,
-cards, card state, and lemma-backed known state. As of the 2026-07-03 product
-readiness pass, the product direction for known vocabulary is **surface-first**:
-store the exact forms a learner says they know, then resolve lemma/POS as
-derived evidence for coverage, filtering, and cards. The main missing pieces are
-deck hierarchy support, aggregated frequency tables, richer card content fields,
-surface-form card identity, and a known-word model that preserves submitted
-surface forms.
+The current word-card and known-form keys include learner, language,
+normalized spelling, lemma and POS. The submitted spelling is retained for
+display. The normalized form uses lower case and trims outer whitespace.
+Review history remains tied to the existing card ID. Deck hierarchy, richer
+card content and aggregated frequencies are separate proposals.
 
 ### Keep
 
@@ -219,8 +216,7 @@ surface forms.
 - `occurrence`
 - `cards`
 - `card_state`
-- `user_known_lemmas` as the current implementation-backed table during the
-  transition
+- `user_known_lemmas` with `surface`, `surface_norm`, `pending` and source
 - `user_ignored_lemmas`
 
 ### Extend
@@ -235,13 +231,6 @@ surface forms.
     - non-`NULL` means private user-owned study deck
   - add `source_deck_id` nullable
     - points back to the shared catalog deck a private study deck was created from
-
-- known-word state
-  - add a surface-first known-vocabulary table, for example
-    `user_known_forms(user_id, lang, form, source, confidence, created_at)`
-  - store resolved `(lemma, pos)` links as derived rows or cache columns, not as
-    the only source of truth
-  - keep `user_known_lemmas` until deck filtering and coverage have migrated
 
 - `cards`
   - add `lang`
@@ -398,14 +387,13 @@ If this becomes too slow later, add a materialized `deck_aggregate_lemma_stats` 
 We need four different states, not one:
 
 - `known`
-  - The user already knows the relevant vocabulary unit. Product direction is
-    surface-first; current implementation may still derive this from
-    lemma-backed state.
+  - The learner has confirmed a form and meaning. Imported spellings with
+    a single supported meaning count immediately.
   - Comes from explicit learner evidence: manual marking, import, test-out, or
     marking a review card known. FSRS maturity must not silently write known
     state.
-  - For ambiguous context-free imports, the surface can be known while the
-    specific surface+sense remains unconfirmed until a contextual meaning check.
+  - An ambiguous context-free import keeps the spelling pending. It cannot
+    raise coverage or hide a review until the learner confirms a meaning.
 
 - `studying`
   - The vocabulary unit has a card and is in FSRS, but is not yet considered
@@ -466,13 +454,9 @@ How many unique vocabulary units in the source the user knows.
 
 Formula:
 
-Current implementation:
-
-`known_unique_lemmas / total_unique_lemmas`
-
-Target surface-first model:
-
-`known_unique_surface_occurrences / total_unique_surface_occurrences`
+Deck summary counts group by lemma and POS. A group counts as known when
+every visible form is covered. Catalog fit compares distinct normalized
+forms and meanings with confirmed vocabulary in the same language.
 
 ### 2. Token-weighted coverage
 
@@ -480,13 +464,9 @@ How much of the source the user knows when repeated words count more.
 
 Formula:
 
-Current implementation:
-
-`sum(token_count for known lemmas) / sum(token_count for all lemmas)`
-
-Target surface-first model:
-
-`sum(token_count for known surface forms) / sum(token_count for all surface forms)`
+Count covered token positions and divide by visible positions. A matching
+known form and meaning or an ignored meaning covers its position. Repeated
+occurrences contribute individually.
 
 This is the better proxy for "how much of this content can I understand?"
 
@@ -549,12 +529,8 @@ text across everything I'm studying?"
 
 ## What counts as "known" for coverage
 
-This needs a rule. Recommended MVP rule:
-
-- current implementation: `known` if the lemma is in `user_known_lemmas`
-- target model: `known` if the learner has explicitly known surface-form
-  evidence for this occurrence, or if derived lemma coverage is intentionally
-  accepted for the language/feature class
+- A known row must match the normalized form and meaning with `pending=0`.
+  Earlier rows without a submitted spelling cover only the lemma spelling.
 - FSRS maturity is a separate derived state. It can support additional
   `retained coverage` or `learning coverage` views, but it must not silently
   convert into known-word evidence.
@@ -790,9 +766,9 @@ a JSON array of `{form}` entries.
 Behavior:
 
 - Resolve each form against the dictionary using the existing fallback chain
-- Current code inserts resolved `(lemma, pos)` pairs into `user_known_lemmas`.
-- Target behavior should persist the submitted surface forms first, then store
-  resolved `(lemma, pos)` evidence as derived/cached data.
+- Persist the spelling and source with its resolution. Ambiguous imports
+  stay pending until confirmed in context. Anki-only replacement preserves
+  manual claims. An explicit all-source replacement can remove them.
 - Return a summary such as
   `{imported_surfaces, confirmed_single_sense, needs_sense_confirmation, skipped_unknown, skipped_duplicate}`.
   Shipped 2026-07-04: the response carries `needs_sense_confirmation` (count of

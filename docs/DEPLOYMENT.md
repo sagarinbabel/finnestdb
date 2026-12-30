@@ -538,6 +538,21 @@ and preserve the current database first.
    returns zero and verify removal by the original user ID. Never clear a
    marker by hand or use an email address to identify a replacement account.
 
+9. Preserve `X-Session-View` on sign-out and account deletion. This marker
+   detects a changed login. Only the HttpOnly token authenticates a request.
+   Guarded replies revoke access without setting shared cookies. The browser
+   clears its matching readable marker, leaving the revoked token inert until
+   it expires or is overwritten. Reload pre-upgrade tabs. Clients without the
+   header retain the previous expiry behavior and can still clear a newer
+   login. Test a delayed response for each operation and replay the old token.
+10. Before the first start, take a consistent SQLite backup including committed
+    WAL changes. Rehearse on a copy. The known-form migration preserves old
+    source and meaning with empty display spelling and a normalized lemma key.
+    It restores previously skipped inflections in owned or subscribed decks.
+    Compare every prior row and card ID, schedules, review log and learner data.
+    Investigate any extra card that cannot be traced to a skipped inflection.
+    Run `make db-invariants` and `make gen-catalog-check` with matching tables.
+
 For rollback, stop writes and preserve the failed database for comparison.
 Restore the previous complete build and verified backup together. Reconcile
 any intervening learner writes and honor all deletion requests before

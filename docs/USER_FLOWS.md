@@ -391,8 +391,9 @@ words) see a slim variant that nudges them to bring their own text, try
 a curated embedded text, or import their known words. If the learner has
 known-word data, the catalog should show personalized coverage/fit alongside
 the global difficulty label; if not, it should prompt them to import known
-words. Current code stores known state as resolved lemmas, but the product
-direction is to preserve known surface forms as first-class evidence.
+words. Personal fit counts confirmed spellings and meanings. Unreviewed
+levels say “estimated”. Source and license credits follow a selected text
+into Read. See the [blind review guide](READING_REVIEW.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
@@ -509,10 +510,10 @@ Same table; the deltas are below the table:
   Sentence/occurrence rows from the new parse are appended to the
   existing deck. This is **NEW** vs. current alpha (which only creates
   new decks).
-- The current "Mark checked as known" path bulk-inserts into
-  `user_known_lemmas` for the resolved `(lemma, pos)`, then re-renders
-  coverage in place. Target behavior should also preserve the exact checked
-  surface forms so known-word state is surface-first rather than lemma-only.
+- Marking *kissan* known changes that form in Words, Read and coverage.
+  *Kissa* remains independently studyable. Undo or remove one spelling
+  without removing the other. Ignore still applies to all forms of that
+  meaning. Saving the same form in a second deck shares its schedule.
 - **Shipped 2026-07-04 (Multiple possible meanings only).** Any parsed surface
   with more than one supported meaning shows a non-blocking **Multiple possible
   meanings** chip on its results row; expanding shows the first-occurrence
@@ -828,9 +829,7 @@ ways out, in increasing engineering cost:
      fetch/load full text only when selected.
    - Show global Easy/Medium/Hard when the learner has no known-word data.
      When known-word data exists, also show personalized fit such as known-token
-     coverage and "good match for you" signals. Current implementation computes
-     from lemma-backed state; target behavior should preserve known surface
-     forms and derive coverage from those claims. If no known-word data exists,
+     coverage and "good match for you" signals. Current fit uses confirmed forms and senses. If no known-word data exists,
      prompt import rather than hiding personalization forever.
 2. **Known-word import**. Already in the codebase - just make it
    findable from the dashboard empty state, not buried in the Decks
@@ -957,9 +956,10 @@ to find them:
 - Save-as-deck.
 - Per-row Known / Ignored toggling.
 - Known-word import by submitted surface strings, with lemma resolution via the
-  dictionary fallback chain. Current persistence is lemma-backed; target
-  persistence should preserve the submitted surfaces as first-class known
-  vocabulary evidence.
+  dictionary fallback chain. Ambiguous forms show “Choose a meaning in Inspect”
+  and do not count as known. Use **Multiple possible meanings** in a sentence
+  and confirm only the intended sense. A legacy chip retains the dictionary
+  spelling until the learner provides new evidence.
 - Deck rename.
 - "Review all" cross-deck via `Review` page with no deck filter.
 - Correction modal (heavy version - needs the lighter flow above).
