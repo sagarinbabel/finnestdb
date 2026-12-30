@@ -3700,10 +3700,10 @@ async function connectAndLoadDecks(): Promise<void> {
 // earlier in the selection. "Earlier" keeps the notes in the same order as
 // searching every deck: that order decides the example words and the field
 // picked for a card type. Kept as they are: decks inside "filtered" or "current"
-// (Anki reads those two names as commands, not as a parent deck) and names with
-// a double quote (it ends the search text early).
-function findSelectedAnkiNotes() {
-    const { selected, deckNames } = ankiImport;
+// (Anki reads those two names as commands, not as a parent deck) and quoted names.
+async function findSelectedAnkiNotes() {
+    const { selected, deckNames, sessionID } = ankiImport;
+    const literal = (name: string) => name.replace(/["\\*]/g, '\\$&');
     // A checked parent includes its own notes. Exclude only the unchecked
     // branches. A rechecked grandchild below a gap needs a separate search.
     function selectedParents(name: string): string[] {
@@ -3717,9 +3717,8 @@ function findSelectedAnkiNotes() {
     const exclusions = new Map<string, string>();
     for (const name of deckNames) {
         if (selected.has(name)) continue;
-        const literal = name.replace(/["\\*]/g, '\\$&');
         for (const parent of selectedParents(name)) {
-            exclusions.set(parent, (exclusions.get(parent) || '') + ` -deck:"${literal}"`);
+            exclusions.set(parent, (exclusions.get(parent) || '') + ` -deck:"${literal(name)}"`);
         }
     }
     const earlier = new Set<string>();
@@ -3728,15 +3727,39 @@ function findSelectedAnkiNotes() {
         earlier.add(name);
         return !covered || /^(filtered|current)::|"/i.test(name);
     });
-    return Promise.all(decks.map(async name => {
-        const query = `deck:"${name}"` + (exclusions.get(name) || '');
-        const [all, studied, notSuspended] = await Promise.all([
-            ankiInvoke<number[]>('findNotes', { query }),
-            ankiInvoke<number[]>('findNotes', { query: `${query} -is:new` }),
-            ankiInvoke<number[]>('findNotes', { query: `${query} -is:suspended` }),
-        ]);
-        return { all, studied, notSuspended };
-    }));
+    const queries = decks.flatMap(name => {
+        const query = 'deck:"' + literal(name) + '"' + (exclusions.get(name) || '');
+        return [query, query + ' -is:new', query + ' -is:suspended'];
+    });
+    // Multi runs on Anki’s UI thread. Bound each turn to 20 decks and keep
+    // deck order, since the first examples decide the default field.
+    const found: number[][] = [];
+    let batch = decks.length > 1;
+    while (found.length < queries.length) {
+        if (isAnkiImportCancelled(sessionID)) return [];
+        const group = queries.slice(found.length, found.length + (batch ? 60 : 3));
+        if (!batch) {
+            found.push(...await Promise.all(group.map(query => ankiInvoke<number[]>('findNotes', { query }))));
+            continue;
+        }
+        let replies: AnkiResponse<number[]>[];
+        try {
+            const actions = group.map(query => ({ action: 'findNotes', version: 6, params: { query } }));
+            replies = await ankiInvoke('multi', { actions });
+        } catch (err) {
+            if (!(err instanceof Error) || err.message !== 'AnkiConnect: unsupported action') throw err;
+            batch = false;
+            continue;
+        }
+        // Never replace a learner's words with an incomplete search.
+        if (!Array.isArray(replies) || replies.length !== group.length) throw new Error('Incomplete Anki search.');
+        for (const reply of replies) {
+            if (reply?.error) throw new Error('AnkiConnect: ' + reply.error);
+            if (!Array.isArray(reply?.result) || !reply.result.every(Number.isSafeInteger)) throw new Error('Invalid Anki search.');
+            found.push(reply.result);
+        }
+    }
+    return decks.map((_, i) => ({ all: found[i * 3], studied: found[i * 3 + 1], notSuspended: found[i * 3 + 2] }));
 }
 
 function ancestorPaths(deckName: string): string[] {
@@ -3907,6 +3930,7 @@ function onAnkiDeckCheck(fullName: string, checked: boolean): void {
 // 50-deck selection feels instant, and we'd never offer the user a field that
 // no real note has, since `modelFieldNames` returns the canonical schema.
 async function loadAnkiModelsForSelection(): Promise<void> {
+    const sessionID = ankiImport.sessionID;
     const summary = document.getElementById('anki-import-field-summary');
     if (summary) summary.textContent = 'Inspecting card types…';
     showAnkiStage('fields');
@@ -3918,10 +3942,9 @@ async function loadAnkiModelsForSelection(): Promise<void> {
         //   - "studied"      = notes with at least one non-new card (-is:new)
         //   - "notSuspended" = notes with at least one non-suspended card
         // We invert the suspended set so the snapshot's `suspended` flag is
-        // true only when every card on the note is paused. Three queries per
-        // deck, fired in parallel - even for a few dozen decks the discovery
-        // step stays comfortably under a second.
+        // true only when every card on the note is paused.
         const perDeck = await findSelectedAnkiNotes();
+        if (isAnkiImportCancelled(sessionID)) return;
         const studiedSet = new Set<number>();
         const notSuspendedSet = new Set<number>();
         const allIDsSeen = new Set<number>();

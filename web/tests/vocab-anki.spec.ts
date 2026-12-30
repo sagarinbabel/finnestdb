@@ -98,7 +98,7 @@ async function mockAnkiConnect(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ result: null, error: `unhandled action: ${action}` }),
+        body: JSON.stringify({ result: null, error: action === 'multi' ? 'unsupported action' : `unhandled action: ${action}` }),
       });
       return;
     }
@@ -2569,9 +2569,9 @@ function nestedAnkiMocks(decks: string[], notes: NestedNote[]): AnkiMocks {
     deckNames: () => decks,
     findNotes: (params) => {
       const query = String(params.query || '');
-      const [include, ...exclude] = query.toLowerCase().split(' -deck:');
-      const deck = include.match(/^deck:"(.*)"/)?.[1] ?? '';
-      const omitted = exclude.map(term => term.match(/^"(.*)"/)![1]);
+      const [deck, ...omitted] = [...query.toLowerCase().matchAll(/-?deck:"((?:\\.|[^"\\])*)"/g)]
+        .map(m => m[1].replace(/\\(.)/g, '$1'));
+      if (deck === undefined) return [];
       const name = deck === 'current' ? 'default' : deck;
       return notes
         .filter(n => deck !== 'filtered' && `${n.deck}::`.toLowerCase().startsWith(`${name}::`))
@@ -2591,8 +2591,10 @@ function nestedAnkiMocks(decks: string[], notes: NestedNote[]): AnkiMocks {
 const searchesIn = (calls: AnkiCall[]): string[] =>
   calls.filter(c => c.action === 'findNotes').map(c => String(c.params.query));
 
-const threeSearches = (deck: string): string[] =>
-  [`deck:"${deck}"`, `deck:"${deck}" -is:new`, `deck:"${deck}" -is:suspended`];
+const threeSearches = (name: string): string[] => {
+  const deck = name.replace(/["\\*]/g, '\\$&');
+  return [`deck:"${deck}"`, `deck:"${deck}" -is:new`, `deck:"${deck}" -is:suspended`];
+};
 
 const savedAnkiDecks = (page: Page): Promise<string[]> =>
   page.evaluate(() => JSON.parse(localStorage.getItem('finest:anki-import:FI') || '{}').decks);
@@ -2630,11 +2632,13 @@ test.describe('Anki nested deck searches', () => {
     return calls;
   }
 
-  async function quickSync(page: Page, decks: string[], notes: NestedNote[], saved: string[]): Promise<AnkiCall[]> {
+  async function quickSync(page: Page, decks: string[], notes: NestedNote[], saved: string[], multi?: AnkiMocks[string]): Promise<AnkiCall[]> {
     const calls: AnkiCall[] = [];
     await mockMe(page, 'user', { activeLanguage: 'FI' });
     await mockKnownWordsEmpty(page);
-    await mockAnkiConnect(page, nestedAnkiMocks(decks, notes), calls);
+    const handlers = nestedAnkiMocks(decks, notes);
+    if (multi) handlers.multi = multi;
+    await mockAnkiConnect(page, handlers, calls);
     await page.goto('/#/vocab');
     await page.evaluate((selected) => {
       localStorage.setItem('finest:anki-import:FI', JSON.stringify({
@@ -2666,6 +2670,51 @@ test.describe('Anki nested deck searches', () => {
     const sent = await captureImportedWords(page);
     await quickSync(page, partial, mixed, ['Suomi', 'Suomi::Skipped::Kept']);
     await expect.poll(() => sent.words).toEqual(['kissa', 'talo']);
+  });
+
+  test('quotes, backslashes and a literal star stay inside their own deck search', async ({ page }) => {
+    const saved = ['Sano "hei"', 'B\\C', 'A*'];
+    const notes = saved.map((deck, i) => ({ id: i + 1, deck, word: ['kissa', 'talo', 'koira'][i] }));
+    const sent = await captureImportedWords(page);
+    const calls = await quickSync(page, saved, notes, saved);
+    await expect.poll(() => sent.words).toEqual(['kissa', 'talo', 'koira']);
+    expect(searchesIn(calls)).toEqual([
+      'deck:"Sano \\"hei\\""', 'deck:"B\\\\C"', 'deck:"A\\*"',
+    ].flatMap(q => [q, q + ' -is:new', q + ' -is:suspended']));
+  });
+
+  test('quick sync batches sibling searches in order without dropping study filters', async ({ page }) => {
+    const sent = await captureImportedWords(page);
+    const mock = nestedAnkiMocks(parts, treeNotes);
+    const sizes: number[] = [];
+    const calls = await quickSync(page, parts, treeNotes, parts, ({ actions }) => {
+      const requests = actions as (AnkiCall & { version: number })[];
+      sizes.push(requests.length);
+      return requests.map(req => {
+        expect([req.action, req.version]).toEqual(['findNotes', 6]);
+        return { result: mock.findNotes(req.params), error: null };
+      });
+    });
+    await expect.poll(() => sent.words).toEqual(treeWords);
+    expect(sizes).toEqual([60, 60]);
+    expect(searchesIn(calls)).toHaveLength(0);
+  });
+
+  test('an old add-on falls back only once for a long list of sibling decks', async ({ page }) => {
+    const sent = await captureImportedWords(page);
+    const calls = await quickSync(page, parts, treeNotes, parts);
+    await expect.poll(() => sent.words).toEqual(treeWords);
+    expect(calls.filter(c => c.action === 'multi')).toHaveLength(1);
+    expect(searchesIn(calls)).toEqual(parts.flatMap(threeSearches));
+  });
+
+  test('an inner search failure stops sync without a partial import or fallback', async ({ page }) => {
+    const sent = await captureImportedWords(page);
+    const calls = await quickSync(page, parts, treeNotes, parts, ({ actions }) =>
+      (actions as AnkiCall[]).map((_, i) => i === 4 ? { error: 'search failed', result: null } : { error: null, result: [100] }));
+    await expect(page.locator('.toast.error')).toContainText('search failed');
+    expect(sent.words).toBeNull();
+    expect(searchesIn(calls)).toHaveLength(0);
   });
 
   test('ticking a parent deck costs three searches, however many decks are inside, and imports the same words', async ({ page }) => {
