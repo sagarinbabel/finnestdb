@@ -103,7 +103,8 @@ func byOwnerQueue(t *testing.T, db *DB, userID int64, deckID *int64, lang string
 	t.Helper()
 	rows, err := db.db.Query(`SELECT c.id FROM cards c JOIN card_state cs ON cs.card_id = c.id
 		WHERE c.user_id = ?1 AND (?2 = '' OR c.lang = ?2)
-		  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM occurrence o WHERE o.deck_id = ?3 AND o.lemma = c.lemma))
+		  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM occurrence o JOIN decks d ON d.id = o.deck_id
+		      WHERE o.deck_id = ?3 AND d.lang = c.lang AND o.lemma = c.lemma))
 		ORDER BY cs.last_answer_at IS NOT NULL, COALESCE(cs.next_due, ''), c.id`, userID, lang, deckID)
 	if err != nil {
 		t.Fatal(err)

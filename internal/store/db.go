@@ -3273,8 +3273,8 @@ func (d *DB) nextReviewCard(userID int64, deckID *int64, lang string, answeredID
 	langFilter := ""
 	if deckID != nil {
 		deckFilter = ` AND EXISTS (
-			SELECT 1 FROM occurrence o
-			WHERE o.deck_id = ? AND o.lemma = c.lemma AND o.pos = c.pos
+			SELECT 1 FROM occurrence o JOIN decks d ON d.id = o.deck_id
+			WHERE o.deck_id = ? AND d.lang = c.lang AND o.lemma = c.lemma AND o.pos = c.pos
 			  AND ` + occurrenceSurfaceNormExpr("o") + ` = c.surface_norm
 		)`
 		deckOccurrenceFilter = ` AND o.deck_id = ?`

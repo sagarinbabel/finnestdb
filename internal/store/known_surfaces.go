@@ -72,6 +72,10 @@ func (d *DB) resolveKnownWords(lang string, words []string) ([]KnownLemma, []str
 	if err != nil {
 		return nil, nil, err
 	}
+	filter, err := d.LoadQuarantinedSenseFilter(lang)
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := d.RequestErr(); err != nil {
 		return nil, nil, err
 	}
@@ -79,7 +83,7 @@ func (d *DB) resolveKnownWords(lang string, words []string) ([]KnownLemma, []str
 	unresolved := []string{}
 	for _, n := range unique {
 		r := resolved[n]
-		if r.Lemma == "" || r.POS == "" {
+		if r.Lemma == "" || r.POS == "" || filter.Suppresses(n, r.Lemma, r.POS) {
 			unresolved = append(unresolved, spelling[n])
 			continue
 		}
@@ -187,9 +191,9 @@ func (d *DB) ReplaceKnownWords(userID int64, lang string, words []string, scope 
 	if len(words) > 0 && len(entries) == 0 {
 		return nil, nil, unresolved, ErrKnownWordsReplaceNoResolvedWords
 	}
-	target := make(map[string]bool, len(entries))
-	for _, w := range entries {
-		target[NormalizeCardSurface(w.Surface)] = true
+	target := make(map[string]bool, len(words))
+	for _, word := range words {
+		target[NormalizeCardSurface(word)] = true
 	}
 	tx, err := d.db.Begin()
 	if err != nil {
