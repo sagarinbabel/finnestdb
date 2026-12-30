@@ -255,3 +255,97 @@ test('sign out clears only its own marker after a successful revocation', async 
   await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'anon');
   expect(await page.evaluate(() => document.cookie)).not.toContain('history_view=');
 });
+
+// A visible identity belongs to its confirmed login, even while the cookie
+// already points at a replacement. A failed identity check must keep writes
+// blocked; otherwise an old tab can revoke or delete the replacement login.
+for (const replacement of ['bob', 'alice-again']) {
+  for (const action of ['sign out', 'delete account', 'change languages']) {
+    test(`cannot ${action} before confirming ${replacement}'s replacement login`, async ({ page, context, baseURL }) => {
+      const capture: DeleteCapture = { count: 0, origin: '', referer: '' };
+      await context.addCookies([
+        { name: 'history_view', value: 'alice', url: baseURL! },
+        { name: 'session_token', value: 'alice-token', httpOnly: true, url: baseURL! },
+      ]);
+      await mockMeWithDelete(page, capture);
+      let logoutCount = 0;
+      let languageChanges = 0;
+      await page.route('**/api/me/languages', route => {
+        ++languageChanges;
+        return route.fulfill({ json: { learning: ['FI', 'ET'], active: 'ET', stats: {} } });
+      });
+      await page.route('**/api/auth/logout', route => {
+        ++logoutCount;
+        expect(route.request().headers()['x-session-view']).toBe(replacement);
+        return route.fulfill({ json: { authenticated: false } });
+      });
+      let mode = 'held';
+      let checking = false;
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await page.route('**/api/me*', async route => {
+        if (route.request().method() !== 'GET'
+          || !route.request().headers()['cookie']?.includes(`history_view=${replacement}`)) return route.fallback();
+        checking = true;
+        if (mode === 'held') await held;
+        if (mode !== 'confirmed') return route.fulfill({ status: 503, body: 'Identity check unavailable' });
+        return route.fallback();
+      });
+      await page.goto('/#/languages');
+      await expect(page.locator('#nav-user-email')).toHaveText('alice@example.com');
+      await context.addCookies([
+        { name: 'history_view', value: replacement, url: baseURL! },
+        { name: 'session_token', value: `${replacement}-token`, httpOnly: true, url: baseURL! },
+      ]);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect.poll(() => checking).toBe(true);
+      const attempt = async () => {
+        await page.evaluate(action => {
+          if (action === 'change languages') {
+            document.querySelector<HTMLButtonElement>('[data-set-active="ET"]')!.click();
+          } else document.getElementById(action === 'sign out' ? 'nav-signout' : 'account-delete')!.click();
+          if (action === 'delete account') document.getElementById('dialog-modal-confirm')!.click();
+        }, action);
+        // Flush the click continuation and any attempted network request.
+        await page.waitForTimeout(100);
+        expect(logoutCount).toBe(0);
+        expect(capture.count).toBe(0);
+        expect(languageChanges).toBe(0);
+        await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'user');
+        await expect(page.locator('#dialog-modal')).toHaveClass(/hidden/);
+      };
+      try {
+        await attempt();
+        const failed = page.waitForResponse(response => response.request().method() === 'GET'
+          && new URL(response.url()).pathname === '/api/me' && response.status() === 503);
+        mode = 'failed';
+        release();
+        await failed;
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+        await attempt();
+        // A later matching GET confirms the marker and restores normal actions.
+        mode = 'confirmed';
+        const confirmed = page.waitForResponse(response => response.request().method() === 'GET'
+          && new URL(response.url()).pathname === '/api/me' && response.status() === 200);
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await confirmed;
+        await expect(page.locator('#nav-user-email')).toHaveText(replacement === 'bob' ? 'bob@example.com' : 'alice@example.com');
+        if (action === 'sign out') {
+          await page.locator('#nav-signout').click();
+          await expect.poll(() => logoutCount).toBe(1);
+        } else if (action === 'delete account') {
+          await page.locator('#account-delete').click();
+          await page.locator('#dialog-modal-confirm').click();
+          await expect.poll(() => capture.count).toBe(1);
+          expect(capture.owner).toBe(replacement === 'bob' ? '2' : '1');
+        } else {
+          await page.locator('[data-set-active="ET"]').click();
+          await expect.poll(() => languageChanges).toBe(1);
+        }
+        await expect(page.locator('body')).toHaveAttribute('data-auth-state', action === 'change languages' ? 'user' : 'anon');
+      } finally {
+        release();
+      }
+    });
+  }
+}
