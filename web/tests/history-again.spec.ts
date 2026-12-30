@@ -215,12 +215,49 @@ for (const fail of [500, 'no network'] as const) {
     await openAgain(page, server);
     await expect(titles(page)).toHaveCount(0);
     await expect(page.locator('#history-delete-all')).toBeDisabled();
-    await server.held[0]();
+    // Login notifications may queue another request. All requests in this
+    // scenario fail, including those started after the first held response.
+    server.hold = false;
+    await Promise.all(server.held.map(reply => reply()));
     await expect(page.locator('#history-list')).toContainText('Could not load');
     await expect(titles(page)).toHaveCount(0);
     await expect(page.locator('#history-delete-all')).toBeDisabled();
   });
 }
+
+test('a history request under the old owner cannot leave a permanent spinner after the new identity arrives', async ({ page }) => {
+  const server = await openHistory(page);
+  const identities: Array<() => Promise<void>> = [];
+  let holdIdentity = true;
+  await page.route('**/api/me*', route => {
+    if (!holdIdentity) return route.fallback();
+    identities.push(() => route.fallback());
+  });
+  server.user = bob;
+  await page.evaluate(() => {
+    document.cookie = 'history_view=second; path=/';
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(() => identities.length).toBeGreaterThan(0);
+  await openAgain(page, server);
+  expect(server.owners.at(-1)).toBe('1'); // the replacement identity is still held
+  await expect(titles(page)).toHaveCount(0);
+  holdIdentity = false;
+  await Promise.all(identities.map(reply => reply()));
+  await expect(page.locator('#nav-user-email')).toHaveText(bob.email);
+  await expect(page.locator('#history-list')).toContainText('Could not load');
+  await expect(page.locator('#history-delete-all')).toBeDisabled();
+  await server.held[0](); // a successful old-owner reply is stale, too
+  await page.waitForTimeout(100);
+  await expect(titles(page)).toHaveCount(0);
+  await expect(page.locator('#history-list')).toContainText('Could not load');
+  expect(server.asked).toBe(2); // opening plus the held request; no duplicate reload
+  await openAgain(page, server);
+  expect(server.owners.at(-1)).toBe('2');
+  await server.held[1]();
+  await expect(titles(page)).toHaveText(['Hevonen laukkaa.']);
+  await expect(deleteButton(page, 21)).toBeEnabled();
+});
 
 test('a change during confirmation cancels deletion and invalidates the title', async ({ page }) => {
   const server = await openHistory(page);
