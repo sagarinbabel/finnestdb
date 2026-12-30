@@ -193,3 +193,43 @@ func TestDeleteAccountRequiresCurrentConfirmedLearner(t *testing.T) {
 		}
 	}
 }
+
+// Browsers apply response cookies before JavaScript can discard a stale reply.
+func TestSessionEndCannotExpireANewerLogin(t *testing.T) {
+	for _, path := range []string{"/api/me", "/api/auth/logout"} {
+		t.Run(path, func(t *testing.T) {
+			mux := newTestMux(t, newTestAPI(t))
+			cookies := loginAndReturnCookies(t, mux, "persist@example.com")
+			var view string
+			for _, c := range cookies {
+				if c.Name == "history_view" {
+					view = c.Value
+				}
+			}
+			if view == "" {
+				t.Fatal("missing login marker")
+			}
+			method := http.MethodPost
+			if path == "/api/me" {
+				method = http.MethodDelete
+			}
+			for _, expected := range []string{"stale", view} {
+				req := requestWithCookies(httptest.NewRequest(method, path, nil), cookies)
+				req.Header.Set("X-Session-View", expected)
+				req.Header.Set("Origin", "http://example.com")
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				want := http.StatusConflict
+				if expected == view {
+					want = http.StatusOK
+				}
+				if rec.Code != want || len(rec.Header().Values("Set-Cookie")) != 0 {
+					t.Fatalf("status=%d want %d with no cookie changes", rec.Code, want)
+				}
+				if _, m := getMe(t, mux, "?session=1", cookies); m["authenticated"] != (expected != view) {
+					t.Fatal("only the confirmed login may be revoked")
+				}
+			}
+		})
+	}
+}

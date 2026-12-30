@@ -732,6 +732,28 @@ func (a *API) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// The view is only a change detector. Authentication always uses the HttpOnly token.
+func sameSessionView(r *http.Request) bool {
+	expected := r.Header.Get("X-Session-View")
+	if expected == "" {
+		return true
+	}
+	marker, err := r.Cookie("history_view")
+	if err != nil {
+		return expected == "none"
+	}
+	return marker.Value == expected
+}
+
+// A delayed Set-Cookie would evict a newer login before the app sees the reply.
+// Guarded clients clear just their matching, non-secret marker after success.
+// Older clients still rely on a cookie expiration in the response.
+func expireLegacySession(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Session-View") == "" {
+		setSessionCookies(w, "", "", -1)
+	}
+}
+
 func (a *API) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -741,13 +763,17 @@ func (a *API) HandleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Revoke server-side session if a token is presented; expire the cookie
-	// either way so the browser stops sending it.
-	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
-		_ = a.store.RevokeSessionByTokenHash(auth.HashToken(cookie.Value))
+	if !sameSessionView(r) {
+		http.Error(w, "Sign-in changed. Reload before signing out.", http.StatusConflict)
+		return
 	}
-	setSessionCookies(w, "", "", -1)
-
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
+		if err := a.store.RevokeSessionByTokenHash(auth.HashToken(cookie.Value)); err != nil {
+			http.Error(w, "Database error", http.StatusInternalServerError)
+			return
+		}
+	}
+	expireLegacySession(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})
 }
 
@@ -777,14 +803,14 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 		if !allowStateChangingRequest(w, r) {
 			return
 		}
-		if owner := r.Header.Get("X-Learner-ID"); owner != "" && owner != strconv.FormatInt(auth.UserID, 10) {
+		if owner := r.Header.Get("X-Learner-ID"); !sameSessionView(r) || (owner != "" && owner != strconv.FormatInt(auth.UserID, 10)) {
 			http.Error(w, "Sign-in changed. Reload before deleting your account.", http.StatusConflict)
 			return
 		}
 		if err := a.store.DeleteUserCascade(auth.UserID); err != nil {
 			if errors.Is(err, store.ErrDeletionPending) {
 				log.Print("account access revoked, cleanup interrupted; reopen database to resume")
-				setSessionCookies(w, "", "", -1)
+				expireLegacySession(w, r)
 				writeJSON(w, http.StatusAccepted, map[string]string{"status": "deleting"})
 				return
 			}
@@ -795,7 +821,7 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Database error", http.StatusInternalServerError)
 			return
 		}
-		setSessionCookies(w, "", "", -1)
+		expireLegacySession(w, r)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 		return
 	}

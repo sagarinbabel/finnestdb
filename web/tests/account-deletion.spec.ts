@@ -236,3 +236,22 @@ test('a replacement login while DELETE is in flight keeps its private view', asy
   await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'user');
   await expect(page.locator('.toast').filter({ hasText: 'have been deleted' })).toHaveCount(0);
 });
+
+test('sign out clears only its own marker after a successful revocation', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'history_view', value: 'alice', url: baseURL! }]);
+  await mockMeWithDelete(page, { count: 0, origin: '', referer: '' });
+  let fail = true;
+  await page.route('**/api/auth/logout', route => {
+    expect(route.request().headers()['x-session-view']).toBe('alice');
+    return route.fulfill({ status: fail ? 500 : 200, json: { authenticated: false } });
+  });
+  await page.goto('/#/languages');
+  await page.locator('#nav-signout').click();
+  await expect(page.locator('.toast')).toContainText('Could not confirm sign-out');
+  await expect(page.locator('#nav-signout')).toBeVisible();
+  expect(await page.evaluate(() => document.cookie)).toContain('history_view=alice');
+  fail = false;
+  await page.locator('#nav-signout').click();
+  await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'anon');
+  expect(await page.evaluate(() => document.cookie)).not.toContain('history_view=');
+});

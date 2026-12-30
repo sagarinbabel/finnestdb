@@ -1460,12 +1460,29 @@ function initNavLanguageSelector(): void {
     });
 }
 
-async function handleSignout(): Promise<void> {
-    try {
-        await fetchWithDeadline('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-    } catch {
-        // Best-effort - even if the endpoint is missing, clear local state.
+// Only the readable change marker is ours to clear. The server revoked
+// the HttpOnly token and must never overwrite a later sign-in's cookies.
+function clearLoginMarker(login: string): void {
+    if (login && historyView() === login) {
+        document.cookie = 'history_view=; Max-Age=0; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
     }
+}
+
+async function handleSignout(): Promise<void> {
+    const session = learnerSession;
+    const login = learnerLogin;
+    if (!sameLearner(session)) return;
+    try {
+        const response = await fetchWithDeadline('/api/auth/logout', {
+            method: 'POST', credentials: 'same-origin', headers: { 'X-Session-View': login || 'none' },
+        });
+        if (!response.ok) throw new Error();
+    } catch {
+        if (sameLearner(session)) showToast('Could not confirm sign-out. Reload and try again.', 'error');
+        return;
+    }
+    if (!sameLearner(session)) return;
+    clearLoginMarker(login);
     resetClientSessionState();
     showToast('Signed out', 'info');
     navigate('/');
@@ -1577,7 +1594,7 @@ async function handleDeleteAccount(): Promise<void> {
         const resp = await fetchWithDeadline('/api/me', {
             method: 'DELETE',
             credentials: 'same-origin',
-            headers: { 'X-Learner-ID': String(owner) },
+            headers: { 'X-Learner-ID': String(owner), 'X-Session-View': login || 'none' },
         });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to delete account');
         const receipt = await resp.json();
@@ -1585,12 +1602,13 @@ async function handleDeleteAccount(): Promise<void> {
             || (resp.status === 202 && receipt?.status === 'deleting'))) {
             throw new Error('Account deletion was not confirmed. Reload to check your sign-in.');
         }
-        // A successful DELETE clears history_view itself. Accept that clearance,
+        // Older servers may clear history_view themselves. Accept that clearance,
         // including checkLogin having already signed out, but never reset a
         // replacement login or its private views on this old request's receipt.
         const currentLogin = historyView();
         if (currentLogin !== login && currentLogin !== '') return;
         if (learnerSession === session && state.user?.id === owner) {
+            clearLoginMarker(login);
             resetClientSessionState();
         } else if (state.user || currentLogin) {
             return;
