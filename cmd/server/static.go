@@ -54,9 +54,9 @@ func newStaticHandler(webDir string) *staticHandler {
 		assets: map[string]*versionedAsset{},
 		// Capture the asset name and any existing query so we can replace the
 		// whole `name(?v=...)?` token with `name?v=<hash>`.
-		indexRefRe: regexp.MustCompile(`(app\.js|styles\.css)(\?v=[^"'\s]*)?`),
+		indexRefRe: regexp.MustCompile(`(app\.js|theme\.js|styles\.css)(\?v=[^"'\s]*)?`),
 	}
-	for _, name := range []string{"app.js", "styles.css"} {
+	for _, name := range []string{"app.js", "theme.js", "styles.css"} {
 		hash, err := hashFile(filepath.Join(webDir, name))
 		if err != nil {
 			// Non-fatal: serve the reference unstamped rather than 500 the app.
@@ -107,8 +107,8 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// serveIndex reads index.html, stamps the current asset hashes into the app.js /
-// styles.css references, and serves it with no-cache.
+// serveIndex reads index.html, stamps the current asset hashes into the asset
+// references, and serves it with no-cache.
 func (h *staticHandler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	raw, err := os.ReadFile(filepath.Join(h.webDir, "index.html"))
 	if err != nil {

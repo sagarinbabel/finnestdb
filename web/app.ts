@@ -9,6 +9,28 @@ const MAX_CHARS = 1_500_000;
 // response is missing the field (e.g. a stale server).
 const DEFAULT_ANON_MAX_CHARS = 300_000;
 
+// Keep the signal alive through body reads, not just until the headers arrive.
+// Transfers can legitimately run up to the server's six-minute ceiling.
+async function fetchWithDeadline(url: string, init: RequestInit): Promise<Response> {
+    const transfer = url === '/api/parse' || url === '/api/import/extract'
+        || url.startsWith('/api/known-words') || /^\/api\/decks(\/\d+)?$/.test(url);
+    const timeout = AbortSignal.timeout(transfer ? 420_000 : 60_000);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    const send = () => fetch(url, { ...init, signal });
+    const session = learnerSession;
+    const route = currentRoute();
+    const response = await send();
+    // Only the read-only parser promises a capacity refusal before doing work.
+    // Never replay a write, a rate-limited request or a previous learner's text.
+    if (url !== '/api/parse' || response.status !== 503) return response;
+    const delay = response.headers.get('Retry-After') ?? '2';
+    if (!/^\d+$/.test(delay) || Number(delay) > 10) return response;
+    await new Promise(resolve => setTimeout(resolve, Number(delay) * 1000));
+    if (signal.aborted || !sameLearner(session) || currentRoute() !== route) return response;
+    await response.body?.cancel();
+    return send();
+}
+
 const POS_LABELS: Record<string, string> = {
     NOUN:  'Noun',
     VERB:  'Verb',
@@ -549,8 +571,7 @@ const OTHER_POS = ['PRON', 'DET', 'ADP', 'NUM', 'CCONJ', 'SCONJ', 'PART', 'INTJ'
 // the Claude Design prototype is the product's look). A first-time visitor with
 // no saved choice gets Aalto · Paimio light. Saved choices are always honored -
 // only the fallback default changed. The Ink skin stays fully selectable in the
-// picker. To revert the default to the pre-prototype Ink · dark, change the two
-// fallbacks in readThemeSkin/readThemeMode back to 'ink'/'dark'.
+// picker.
 
 type ThemeSkin = 'ink' | 'aalto';
 type ThemeMode = 'light' | 'dark';
@@ -558,22 +579,10 @@ type ThemeMode = 'light' | 'dark';
 const THEME_MODE_KEY = 'theme';
 const THEME_SKIN_KEY = 'skin';
 
-function readThemeSkin(): ThemeSkin {
-    // Default flips to 'aalto' when nothing is saved; an explicit 'ink' still wins.
-    return localStorage.getItem(THEME_SKIN_KEY) === 'ink' ? 'ink' : 'aalto';
-}
-
-function readThemeMode(): ThemeMode {
-    const saved = localStorage.getItem(THEME_MODE_KEY);
-    if (saved === 'light') return 'light';
-    if (saved === 'dark') return 'dark';
-    // No saved mode: the Aalto default lands on Paimio light; anyone who saved
-    // a skin but somehow no mode keeps the prior 'dark' fallback.
-    return localStorage.getItem(THEME_SKIN_KEY) ? 'dark' : 'light';
-}
-
 function initTheme(): void {
-    applyTheme(readThemeSkin(), readThemeMode());
+    // theme.js has already applied the stored choice before first paint.
+    const { skin, theme } = document.documentElement.dataset;
+    applyTheme(skin === 'ink' ? 'ink' : 'aalto', theme === 'dark' ? 'dark' : 'light');
 }
 
 // Web fonts are decoration, so index.html loads their stylesheet as
@@ -1021,7 +1030,7 @@ async function fetchMe(background = false, sessionOnly = false): Promise<void> {
     const login = historyView();
     if (!sessionOnly) countsStale = false;
     try {
-        const resp = await fetch(sessionOnly ? '/api/me?session=1' : '/api/me', { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(sessionOnly ? '/api/me?session=1' : '/api/me', { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(`/api/me ${resp.status}`);
         const data: MeResponse = await resp.json();
         if (asked < meShown || login !== historyView()) return;
@@ -1189,7 +1198,7 @@ function closeNavLanguageMenu(): void {
 async function patchUserLanguages(patch: { learning?: string[]; active?: string }): Promise<boolean> {
     languagesFrom = Infinity;
     try {
-        const resp = await fetch('/api/me/languages', {
+        const resp = await fetchWithDeadline('/api/me/languages', {
             method: 'PATCH',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
@@ -1453,7 +1462,7 @@ function initNavLanguageSelector(): void {
 
 async function handleSignout(): Promise<void> {
     try {
-        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+        await fetchWithDeadline('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch {
         // Best-effort - even if the endpoint is missing, clear local state.
     }
@@ -1561,7 +1570,7 @@ async function handleDeleteAccount(): Promise<void> {
     const button = document.getElementById('account-delete') as HTMLButtonElement | null;
     if (button) button.disabled = true;
     try {
-        const resp = await fetch('/api/me', {
+        const resp = await fetchWithDeadline('/api/me', {
             method: 'DELETE',
             credentials: 'same-origin',
         });
@@ -1569,7 +1578,11 @@ async function handleDeleteAccount(): Promise<void> {
         // Server has deleted the user and invalidated the session cookie -
         // drop all client state and land on the signed-out landing page.
         resetClientSessionState();
-        showToast('Your account and data have been deleted.', 'info');
+        if (resp.status === 202) {
+            showToast('You are signed out. Account cleanup is incomplete. Contact support if you need help.', 'error');
+        } else {
+            showToast('Your account and data have been deleted.', 'info');
+        }
         navigate('/');
     } catch (err: any) {
         showToast(err.message || 'Failed to delete account.', 'error');
@@ -1887,7 +1900,7 @@ function initSigninForm(): void {
         signingIn = true;
         try {
             const endpoint = signinMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-            const resp = await fetch(endpoint, {
+            const resp = await fetchWithDeadline(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',
@@ -2034,7 +2047,7 @@ async function loadCatalog(): Promise<void> {
     if (catalogPromise) return catalogPromise;
     catalogPromise = (async () => {
         try {
-            const resp = await fetch('/api/catalog', { credentials: 'same-origin' });
+            const resp = await fetchWithDeadline('/api/catalog', { credentials: 'same-origin' });
             if (!resp.ok) return;
             state.catalog = await resp.json() as CatalogResponse;
         } catch {
@@ -2110,7 +2123,7 @@ async function pickCatalogText(id: string): Promise<void> {
     if (!id) return;
     const meta = state.catalog?.entries.find(e => e.id === id);
     try {
-        const resp = await fetch(`/api/catalog/${encodeURIComponent(id)}/text`, { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(`/api/catalog/${encodeURIComponent(id)}/text`, { credentials: 'same-origin' });
         if (!resp.ok) {
             showToast('Could not load that text. Please try another.', 'error');
             return;
@@ -2399,7 +2412,7 @@ async function loadParseSessions(): Promise<void> {
     renderHistoryPage();
     let denied = false;
     try {
-        const resp = await fetch('/api/parse/sessions', {
+        const resp = await fetchWithDeadline('/api/parse/sessions', {
             credentials: 'same-origin',
             headers: { 'X-History-Owner': String(owner) },
         });
@@ -2442,7 +2455,7 @@ async function deleteParseSession(id?: number): Promise<void> {
     historyFresh = false;
     renderHistoryPage();
     try {
-        const resp = await fetch(item ? `/api/parse/sessions/${item.id}` : '/api/parse/sessions', {
+        const resp = await fetchWithDeadline(item ? `/api/parse/sessions/${item.id}` : '/api/parse/sessions', {
             method:      'DELETE',
             credentials: 'same-origin',
             headers:     { 'X-History-Owner': String(owner) },
@@ -2484,7 +2497,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
         const body = status === 'neutral'
             ? { lang, lemma, pos, status: '' }
             : { lang, lemma, pos, status };
-        const resp = await fetch('/api/lemma-state', {
+        const resp = await fetchWithDeadline('/api/lemma-state', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -2660,7 +2673,7 @@ function renderOfficialDecksTab(): void {
 async function loadOfficialDecks(): Promise<void> {
     const session = learnerSession;
     try {
-        const resp = await fetch('/api/decks/public', { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline('/api/decks/public', { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to load official decks');
         const data = await resp.json() as { decks: OfficialDeckSummary[] };
         if (!sameLearner(session)) return;
@@ -2674,6 +2687,10 @@ async function loadOfficialDecks(): Promise<void> {
         // network blip, and flipping officialDecksLoaded would suppress the
         // automatic retry on next visit. Keep what we had; let the user try
         // again.
+        if (!state.officialDecksLoaded) {
+            const list = document.getElementById('official-decks-list');
+            if (list) list.textContent = 'Could not load official decks. Reopen this tab to try again.';
+        }
         showToast(err.message || 'Failed to load official decks.', 'error');
     }
 }
@@ -2797,7 +2814,7 @@ async function loadKnownWords(): Promise<void> {
     const session = learnerSession;
     const changes = knownWordsChanges;
     try {
-        const resp = await fetch(`/api/known-words?lang=${encodeURIComponent(lang)}`, { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(`/api/known-words?lang=${encodeURIComponent(lang)}`, { credentials: 'same-origin' });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to load known words');
         const data = await resp.json() as KnownWordsListResponse;
         if (!sameLearner(session)) return;
@@ -2833,7 +2850,7 @@ function knownWordsChanged(): void {
 }
 
 async function postKnownWords(words: string[], source: 'manual' | 'anki' = 'manual', lang: string = state.activeLanguage, signal?: AbortSignal): Promise<KnownWordsImportResponse> {
-    const resp = await fetch('/api/known-words', {
+    const resp = await fetchWithDeadline('/api/known-words', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -2851,7 +2868,7 @@ function describeImportResult(data: KnownWordsImportResponse): string {
 }
 
 async function putKnownWords(words: string[], scope: 'anki' | 'all' = 'anki', lang: string = state.activeLanguage, signal?: AbortSignal): Promise<KnownWordsReplaceResponse> {
-    const resp = await fetch('/api/known-words', {
+    const resp = await fetchWithDeadline('/api/known-words', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -2969,7 +2986,7 @@ interface AnkiResponse<T> { result: T; error: string | null; }
 async function ankiInvoke<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
     let resp: Response;
     try {
-        resp = await fetch(ANKI_CONNECT_URL, {
+        resp = await fetchWithDeadline(ANKI_CONNECT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action, version: 6, params }),
@@ -4632,7 +4649,7 @@ async function deleteKnownWord(lemma: string, pos: string): Promise<void> {
     const lang = state.activeLanguage;
     try {
         const params = new URLSearchParams({ lang, lemma, pos });
-        const resp = await fetch(`/api/known-words?${params.toString()}`, {
+        const resp = await fetchWithDeadline(`/api/known-words?${params.toString()}`, {
             method: 'DELETE',
             credentials: 'same-origin',
         });
@@ -4671,7 +4688,7 @@ async function deleteAllKnownWords(): Promise<void> {
     if (button) button.disabled = true;
     try {
         const params = new URLSearchParams({ lang, all: '1' });
-        const resp = await fetch(`/api/known-words?${params.toString()}`, {
+        const resp = await fetchWithDeadline(`/api/known-words?${params.toString()}`, {
             method: 'DELETE',
             credentials: 'same-origin',
         });
@@ -4925,7 +4942,7 @@ function initLandingDemoChips(els: ParseFormElements): void {
             chip.disabled = true;
             chip.textContent = 'Loading…';
             try {
-                const resp = await fetch(`/api/demo/text/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+                const resp = await fetchWithDeadline(`/api/demo/text/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
                 if (!resp.ok) {
                     showToast('Could not load that sample. Please try another.', 'error');
                     return;
@@ -5162,7 +5179,7 @@ async function uploadEpubForExtraction(file: File): Promise<ImportExtractRespons
     form.append('file', await epubWithoutPictures(file));
     if (!sameLearner(session)) return null;
     try {
-        const resp = await fetch('/api/import/extract', {
+        const resp = await fetchWithDeadline('/api/import/extract', {
             method: 'POST',
             credentials: 'same-origin',
             body: form,
@@ -5343,7 +5360,7 @@ async function selectChapter(idx: number): Promise<void> {
 
     const lang = state.currentResults?.lang || 'FI';
     try {
-        const resp = await fetch('/api/parse', {
+        const resp = await fetchWithDeadline('/api/parse', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -5795,7 +5812,7 @@ async function runParse(
     }, READING_PAGE_DELAY_MS);
 
     try {
-        const resp = await fetch('/api/parse', {
+        const resp = await fetchWithDeadline('/api/parse', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -6601,7 +6618,7 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
     state.ambiguityKnownPending.add(key);
     if (state.currentResults) refreshWordInTable(state.currentResults, lemma, pos);
     try {
-        const resp = await fetch('/api/lemma-state', {
+        const resp = await fetchWithDeadline('/api/lemma-state', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -7463,7 +7480,7 @@ async function hydrateLearningStates(data: ParseResponse): Promise<ParseResponse
     if (lemmas.length === 0) return data;
 
     try {
-        const resp = await fetch('/api/lemma-states', {
+        const resp = await fetchWithDeadline('/api/lemma-states', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -7552,7 +7569,7 @@ async function loadDeckDetail(deckID: number): Promise<void> {
     try {
         const user = state.user?.id;
         const kept = lastDeck?.id === deckID ? lastDeck : null;
-        const resp = await fetch(`/api/decks/${deckID}`, {
+        const resp = await fetchWithDeadline(`/api/decks/${deckID}`, {
             credentials: 'same-origin',
             headers: kept ? { 'If-None-Match': kept.tag } : {},
         });
@@ -7600,7 +7617,7 @@ async function loadDeckComprehension(deckID: number): Promise<void> {
     const panel = document.getElementById('deck-comprehension');
     if (!panel) return;
     try {
-        const resp = await fetch(`/api/decks/${deckID}/comprehension`, { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(`/api/decks/${deckID}/comprehension`, { credentials: 'same-origin' });
         if (!resp.ok) return;
         const data: DeckComprehension = await resp.json();
         if (!sameLearner(session) || state.currentDeckID !== deckID || !data.total_tokens) return;
@@ -7818,7 +7835,7 @@ async function saveCurrentResultsAsDeck(): Promise<void> {
         });
         const key = await deckSaveKey(owner, body, session);
         if (!sameLearner(session) || state.user?.id !== owner) return;
-        const resp = await fetch('/api/decks', {
+        const resp = await fetchWithDeadline('/api/decks', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Learner-ID': String(owner) },
             credentials: 'same-origin',
@@ -7987,7 +8004,7 @@ async function loadNextReviewCard(showEmptyToast: boolean): Promise<void> {
     if (state.reviewDeckFilter) params.set('deck_id', state.reviewDeckFilter);
     const request = ++newestCardRequest;
     try {
-        const resp = await fetch(`/api/review/next?${params.toString()}`, { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(`/api/review/next?${params.toString()}`, { credentials: 'same-origin' });
         if (!sameLearner(session) || request !== newestCardRequest) return;
         if (resp.status === 204) {
             state.currentReviewCard = null;
@@ -8057,7 +8074,7 @@ async function submitReviewAnswer(rating: 'again' | 'hard' | 'good' | 'easy'): P
         startReviewCard();
     }
     try {
-        const resp = await fetch('/api/review/answer', {
+        const resp = await fetchWithDeadline('/api/review/answer', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Learner-ID': String(owner) },
             credentials: 'same-origin',
@@ -8092,7 +8109,7 @@ async function mutateReviewCard(endpoint: '/api/card/known' | '/api/card/ignore'
     if (!cardID || isStrayReviewClick()) return;
     answeredCard = state.currentReviewCard;
     try {
-        const resp = await fetch(endpoint, {
+        const resp = await fetchWithDeadline(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -8128,7 +8145,7 @@ async function loadAdminUsers(): Promise<void> {
     if (empty) empty.classList.add('hidden');
 
     try {
-        const resp = await fetch('/api/admin/users', { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline('/api/admin/users', { credentials: 'same-origin' });
         if (!resp.ok) {
             tbody.innerHTML = `<tr><td colspan="3">Failed to load users (${resp.status}).</td></tr>`;
             return;
@@ -8178,7 +8195,7 @@ function renderAdminUsers(users: AdminUser[]): void {
             const want = input.checked;
             input.disabled = true;
             try {
-                const resp = await fetch(`/api/admin/users?id=${userId}`, {
+                const resp = await fetchWithDeadline(`/api/admin/users?id=${userId}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     credentials: 'same-origin',
@@ -8328,7 +8345,7 @@ async function loadAdminFeedback(): Promise<void> {
     if (state.adminFeedbackFlagOnly) params.set('flag_only', state.adminFeedbackFlagOnly);
     const query = params.toString() ? `?${params.toString()}` : '';
     try {
-        const resp = await fetch(`/api/admin/parse-feedback${query}`, { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(`/api/admin/parse-feedback${query}`, { credentials: 'same-origin' });
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to load parser feedback');
         }
@@ -8386,7 +8403,7 @@ async function reviewAdminFeedback(feedbackID: number, action: AdminFeedbackActi
         }
     }
     try {
-        const resp = await fetch(`/api/admin/parse-feedback?id=${encodeURIComponent(String(feedbackID))}`, {
+        const resp = await fetchWithDeadline(`/api/admin/parse-feedback?id=${encodeURIComponent(String(feedbackID))}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -8512,7 +8529,7 @@ async function loadAdminIssues(): Promise<void> {
     if (state.adminIssuesStatus) params.set('status', state.adminIssuesStatus);
     const query = params.toString() ? `?${params.toString()}` : '';
     try {
-        const resp = await fetch(`/api/admin/correction-issues${query}`, { credentials: 'same-origin' });
+        const resp = await fetchWithDeadline(`/api/admin/correction-issues${query}`, { credentials: 'same-origin' });
         if (!resp.ok) {
             throw new Error(await resp.text() || 'Failed to load correction issues');
         }
@@ -8554,7 +8571,7 @@ async function actOnAdminIssue(issueID: number, action: 'triage' | 'quarantine' 
         body.reason = reason;
     }
     try {
-        const resp = await fetch(`/api/admin/correction-issues?id=${encodeURIComponent(String(issueID))}`, {
+        const resp = await fetchWithDeadline(`/api/admin/correction-issues?id=${encodeURIComponent(String(issueID))}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -8710,7 +8727,7 @@ function initCorrectionModal(): void {
                 body.unique_lemma_count = results.words.length;
             }
 
-            const resp = await fetch('/api/parse/feedback', {
+            const resp = await fetchWithDeadline('/api/parse/feedback', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',
@@ -8777,7 +8794,7 @@ async function handleDeckListClick(e: Event): Promise<void> {
         }))?.trim();
         if (!title || title === deck.title) return;
         try {
-            const resp = await fetch(`/api/decks/${deckID}`, {
+            const resp = await fetchWithDeadline(`/api/decks/${deckID}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',
@@ -8813,7 +8830,7 @@ async function handleDeckListClick(e: Event): Promise<void> {
         const button = target as HTMLButtonElement;
         button.disabled = true;
         try {
-            const resp = await fetch(`/api/decks/${deckID}`, {
+            const resp = await fetchWithDeadline(`/api/decks/${deckID}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',
@@ -8848,7 +8865,7 @@ async function handleDeckListClick(e: Event): Promise<void> {
         });
         if (!confirmed) return;
         try {
-            const resp = await fetch(`/api/decks/${deckID}`, {
+            const resp = await fetchWithDeadline(`/api/decks/${deckID}`, {
                 method: 'DELETE',
                 credentials: 'same-origin',
             });
@@ -8868,7 +8885,7 @@ async function handleDeckListClick(e: Event): Promise<void> {
         const button = target as HTMLButtonElement;
         button.disabled = true;
         try {
-            const resp = await fetch(`/api/decks/${deckID}/subscribe`, {
+            const resp = await fetchWithDeadline(`/api/decks/${deckID}/subscribe`, {
                 method: 'POST',
                 credentials: 'same-origin',
             });
@@ -8900,7 +8917,7 @@ async function handleDeckListClick(e: Event): Promise<void> {
         const button = target as HTMLButtonElement;
         button.disabled = true;
         try {
-            const resp = await fetch(`/api/decks/${deckID}/subscribe`, {
+            const resp = await fetchWithDeadline(`/api/decks/${deckID}/subscribe`, {
                 method: 'DELETE',
                 credentials: 'same-origin',
             });
@@ -9179,7 +9196,7 @@ async function flagReviewCard(): Promise<void> {
     const lang = card.back.lang || state.activeLanguage;
     const context = card.back.examples?.[0]?.text || card.front.text || surface;
     try {
-        const resp = await fetch('/api/parse/feedback', {
+        const resp = await fetchWithDeadline('/api/parse/feedback', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',

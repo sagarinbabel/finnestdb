@@ -239,8 +239,18 @@ async function runDeckSaveAndFirstReview(page: Page, lang: 'FI' | 'ET'): Promise
   });
 
   await page.goto('/#/inspect');
+  await expect(page.locator('#inspect-page')).toHaveClass(/active/);
   await page.locator('#inspect-text').fill(fixture.text);
+  // This journey uses the real parser, unlike the mocked save and review.
+  // Separate its network wait from the deadline for displaying the result.
+  const parsed = page.waitForResponse(resp =>
+    new URL(resp.url()).pathname === '/api/parse' && resp.request().method() === 'POST'
+    && resp.status() !== 503, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Parse text' }).click();
+  const response = await parsed;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON()).toMatchObject({ lang, text: fixture.text });
+  expect(await response.finished()).toBeNull();
 
   // deck-save half of the journey
   await expect(page.locator('#results-page')).toHaveClass(/active/);

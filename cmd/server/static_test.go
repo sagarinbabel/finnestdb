@@ -11,7 +11,8 @@ import (
 func TestStaticHandlerServesOnlyShippedAssets(t *testing.T) {
 	webDir := t.TempDir()
 	for name, body := range map[string]string{
-		"index.html": `<link href="styles.css"><script src="app.js"></script>`,
+		"index.html": `<script src="theme.js"></script><link href="styles.css"><script src="app.js"></script>`,
+		"theme.js":   `console.log("theme")`,
 		"app.js":     `console.log("app")`,
 		"styles.css": `body { color: black; }`,
 		"app.ts":     `const developmentOnly = true;`,
@@ -22,7 +23,7 @@ func TestStaticHandlerServesOnlyShippedAssets(t *testing.T) {
 	}
 
 	h := newStaticHandler(webDir)
-	for _, path := range []string{"/", "/index.html", "/app.js", "/styles.css"} {
+	for _, path := range []string{"/", "/index.html", "/app.js", "/theme.js", "/styles.css"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {

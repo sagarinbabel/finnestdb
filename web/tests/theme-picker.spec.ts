@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 // The theme picker replaces the old single 🌓 toggle. Theming is two
 // dimensional: skin (`data-skin`: ink | aalto) × mode (`data-theme`:
 // light | dark). The Aalto skin ("Paimio" light / "Sanatorium" dark) is
-// opt-in; the default stays the ink skin. These tests encode WHY the picker
+// the default. These tests encode WHY the picker
 // matters: choices must persist across reloads, both dimensions must apply to
 // the document root, and the brand must always read "FinnEst" regardless of
 // skin (owner correction, grill Q53).
@@ -155,4 +155,27 @@ test('the menu dismisses on outside click and Escape', async ({ page }) => {
   await openPicker(page);
   await page.keyboard.press('Escape');
   await expect(page.locator('#theme-menu')).toBeHidden();
+});
+
+for (const saved of [false, true]) {
+  test(`theme before the application loads, saved dark mode = ${saved}`, async ({ page }) => {
+    if (saved) await page.addInitScript(() => { localStorage.setItem('skin', 'ink'); });
+    await page.route('**/app.js*', route => route.abort());
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-skin', saved ? 'ink' : 'aalto');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', saved ? 'dark' : 'light');
+  });
+}
+
+test('the landing pulse stays circular on a narrow phone', async ({ page }) => {
+  await mockAnonMe(page);
+  await page.goto('/');
+  for (const width of [320, 375, 402]) {
+    await page.setViewportSize({ width, height: 800 });
+    const dot = page.locator('.hero-eyebrow .pulse');
+    await expect(dot).toBeVisible();
+    const box = await dot.boundingBox();
+    expect(box!.width).toBe(box!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
 });
