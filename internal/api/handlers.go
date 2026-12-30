@@ -277,23 +277,26 @@ type KnownWordsListResponse struct {
 }
 
 type LemmaStateRequest struct {
-	Lang   string `json:"lang"`
-	Lemma  string `json:"lemma"`
-	POS    string `json:"pos"`
-	Status string `json:"status"`
+	Surface string `json:"surface,omitempty"`
+	Lang    string `json:"lang"`
+	Lemma   string `json:"lemma"`
+	POS     string `json:"pos"`
+	Status  string `json:"status"`
 }
 
 type LemmaStateResponse struct {
-	Lang   string `json:"lang"`
-	Lemma  string `json:"lemma"`
-	POS    string `json:"pos"`
-	Status string `json:"status"`
+	Surface string `json:"surface,omitempty"`
+	Lang    string `json:"lang"`
+	Lemma   string `json:"lemma"`
+	POS     string `json:"pos"`
+	Status  string `json:"status"`
 }
 
 type LemmaStateLookupItem struct {
-	Lemma  string `json:"lemma"`
-	POS    string `json:"pos"`
-	Status string `json:"status,omitempty"`
+	Surface string `json:"surface,omitempty"`
+	Lemma   string `json:"lemma"`
+	POS     string `json:"pos"`
+	Status  string `json:"status,omitempty"`
 }
 
 type LemmaStateLookupRequest struct {
@@ -1366,7 +1369,7 @@ func hasCheckedLemmaKey(checked map[store.LemmaKey]struct{}, key store.LemmaKey)
 // ExampleSentence and Gloss are derived from the first matching token's
 // sentence and a dictionary lookup when the parser did not provide a gloss.
 func (a *API) expandParsedWords(parsed *parsecore.ParseResult, dict map[string][]store.FormResolution, glosses map[store.LemmaKey]string, checkedGlossKeys map[store.LemmaKey]struct{}) []parsecore.WordEntry {
-	return a.expandSentencesToWords(parsed.Sentences, parsed.Words, parsed.Lang, dict, glosses, checkedGlossKeys)
+	return a.expandSentencesToWords(parsed.Sentences, parsed.Words, parsed.Lang, dict, glosses, checkedGlossKeys, false)
 }
 
 // expandSentencesToWords is the sentence-scoped core of expandParsedWords.
@@ -1374,10 +1377,11 @@ func (a *API) expandParsedWords(parsed *parsecore.ParseResult, dict map[string][
 // view preserves the same parser-selected (lemma, pos) pairs. parserWords is
 // consulted for grammar labels, feats, and example sentences when the parser
 // already produced an entry for that key.
-func (a *API) expandSentencesToWords(sentences []parsecore.SentenceResult, parserWords []parsecore.WordEntry, lang string, dict map[string][]store.FormResolution, glosses map[store.LemmaKey]string, checkedGlossKeys map[store.LemmaKey]struct{}) []parsecore.WordEntry {
+func (a *API) expandSentencesToWords(sentences []parsecore.SentenceResult, parserWords []parsecore.WordEntry, lang string, dict map[string][]store.FormResolution, glosses map[store.LemmaKey]string, checkedGlossKeys map[store.LemmaKey]struct{}, byForm bool) []parsecore.WordEntry {
 	type aggKey struct {
-		lemma string
-		pos   string
+		surface string
+		lemma   string
+		pos     string
 	}
 	type aggEntry struct {
 		forms       []string
@@ -1391,6 +1395,11 @@ func (a *API) expandSentencesToWords(sentences []parsecore.SentenceResult, parse
 		for _, token := range sent.Tokens {
 			for _, exp := range expandTokenLemmas(token, dict) {
 				key := aggKey{lemma: exp.Lemma, pos: exp.POS}
+				// Anonymous analysis keeps its lemma rollup. Learner actions need
+				// separate counts and examples for each normalized inflection.
+				if byForm {
+					key.surface = store.NormalizeCardSurface(token.Form)
+				}
 				e, ok := agg[key]
 				if !ok {
 					e = &aggEntry{formSet: map[string]struct{}{}, exampleText: sent.Text}
@@ -1422,7 +1431,7 @@ func (a *API) expandSentencesToWords(sentences []parsecore.SentenceResult, parse
 
 	missingGlossKeys := make([]store.LemmaKey, 0)
 	for key := range agg {
-		pe, ok := parserIndex[key]
+		pe, ok := parserIndex[aggKey{lemma: key.lemma, pos: key.pos}]
 		if !ok || pe.Gloss == "" {
 			lookupKey := store.LemmaKey{Lemma: key.lemma, POS: key.pos}
 			if !hasCheckedLemmaKey(checkedGlossKeys, lookupKey) {
@@ -1448,13 +1457,13 @@ func (a *API) expandSentencesToWords(sentences []parsecore.SentenceResult, parse
 			Count:           e.count,
 			ExampleSentence: e.exampleText,
 		}
-		if pe, ok := parserIndex[key]; ok {
+		if pe, ok := parserIndex[aggKey{lemma: key.lemma, pos: key.pos}]; ok {
 			entry.Gloss = pe.Gloss
-			if hasSingleNormalizedForm(e.forms) {
+			if hasSingleNormalizedForm(e.forms) && (!byForm || hasSingleNormalizedForm(pe.Forms)) {
 				entry.GrammarLabel = pe.GrammarLabel
 				entry.Feats = pe.Feats
 			}
-			if pe.ExampleSentence != "" {
+			if !byForm && pe.ExampleSentence != "" {
 				entry.ExampleSentence = pe.ExampleSentence
 			}
 		}
@@ -1475,6 +1484,9 @@ func (a *API) expandSentencesToWords(sentences []parsecore.SentenceResult, parse
 		}
 		if out[i].Lemma != out[j].Lemma {
 			return out[i].Lemma < out[j].Lemma
+		}
+		if out[i].POS == out[j].POS && len(out[i].Forms) > 0 && len(out[j].Forms) > 0 {
+			return out[i].Forms[0] < out[j].Forms[0]
 		}
 		return out[i].POS < out[j].POS
 	})
@@ -1882,16 +1894,6 @@ func (a *API) handleGetDeck(w http.ResponseWriter, r *http.Request, auth *AuthCo
 		}
 	}
 
-	keys := make([]store.LemmaKey, 0, len(details.Lemmas))
-	for _, item := range details.Lemmas {
-		keys = append(keys, store.LemmaKey{Lemma: item.Lemma, POS: item.POS})
-	}
-	states, err := a.store.BatchLemmaStates(auth.UserID, details.Lang, keys)
-	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
-		return
-	}
-
 	words := make([]WordEntry, 0, len(details.Lemmas))
 	for _, item := range details.Lemmas {
 		entry := WordEntry{
@@ -1905,12 +1907,13 @@ func (a *API) handleGetDeck(w http.ResponseWriter, r *http.Request, auth *AuthCo
 		if len(entry.Forms) == 0 {
 			entry.Forms = []string{item.Lemma}
 		}
-		if status := states[store.LemmaKey{Lemma: item.Lemma, POS: item.POS}]; status != "" {
-			entry.LearningState = status
-		}
 		words = append(words, entry)
 	}
 
+	if err := applySurfaceStates(a.store, auth.UserID, details.Lang, words, nil); err != nil {
+		http.Error(w, "Database error", http.StatusInternalServerError)
+		return
+	}
 	writeJSONIfChanged(w, r, DeckDetailResponse{
 		ID:          details.ID,
 		Title:       details.Title,
@@ -2105,16 +2108,12 @@ func (a *API) handleKnownWordsImport(w http.ResponseWriter, r *http.Request, aut
 		return
 	}
 
-	// Count ambiguous imports for the summary line. Resolution stays lazy - no
-	// upfront disambiguation flow (srs-deck-spec.md). Errors are non-fatal: the
-	// import already succeeded; a count failure just omits the summary detail.
 	needsConfirm := 0
-	if candidates, cErr := a.store.SurfaceCandidates(req.Words, req.Lang); cErr == nil {
-		needsConfirm = len(candidates)
-	} else {
-		log.Printf("api: known-words ambiguity count SurfaceCandidates(%s): %v", req.Lang, cErr)
+	for _, word := range imported {
+		if word.Pending {
+			needsConfirm++
+		}
 	}
-
 	writeJSON(w, http.StatusOK, KnownWordsResponse{
 		Imported:               imported,
 		Unresolved:             unresolved,
@@ -2153,8 +2152,8 @@ func (a *API) handleKnownWordsDelete(w http.ResponseWriter, r *http.Request, aut
 	// accidentally wiping the language when the client forgets to set
 	// lemma/pos.
 	if q.Get("all") == "1" {
-		if lemma != "" || pos != "" {
-			http.Error(w, "all=1 cannot be combined with lemma/pos", http.StatusBadRequest)
+		if lemma != "" || pos != "" || q.Has("surface") {
+			http.Error(w, "all=1 cannot be combined with lemma/pos/surface", http.StatusBadRequest)
 			return
 		}
 		deleted, err := a.store.DeleteAllKnownWords(auth.UserID, lang)
@@ -2171,7 +2170,18 @@ func (a *API) handleKnownWordsDelete(w http.ResponseWriter, r *http.Request, aut
 		return
 	}
 
-	if err := a.store.DeleteKnownWord(auth.UserID, lang, lemma, pos); err != nil {
+	var err error
+	if q.Has("surface") {
+		surface := strings.TrimSpace(q.Get("surface"))
+		if surface == "" {
+			http.Error(w, "Surface is required", http.StatusBadRequest)
+			return
+		}
+		err = a.store.DeleteKnownSurface(auth.UserID, lang, surface, lemma, pos)
+	} else {
+		err = a.store.DeleteKnownWord(auth.UserID, lang, lemma, pos)
+	}
+	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
 	}
@@ -2215,14 +2225,23 @@ func (a *API) handleLemmaState(w http.ResponseWriter, r *http.Request, auth *Aut
 		return
 	}
 
+	surface := strings.TrimSpace(req.Surface)
 	var err error
 	switch status {
 	case "known":
-		err = a.store.MarkLemmaKnown(auth.UserID, lang, lemma, pos)
+		if surface != "" {
+			err = a.store.MarkSurfaceKnown(auth.UserID, lang, surface, lemma, pos)
+		} else {
+			err = a.store.MarkLemmaKnown(auth.UserID, lang, lemma, pos)
+		}
 	case "ignored":
 		err = a.store.MarkLemmaIgnored(auth.UserID, lang, lemma, pos)
 	case "", "neutral":
-		err = a.store.ClearLemmaState(auth.UserID, lang, lemma, pos)
+		if surface != "" {
+			err = a.store.ClearSurfaceState(auth.UserID, lang, surface, lemma, pos)
+		} else {
+			err = a.store.ClearLemmaState(auth.UserID, lang, lemma, pos)
+		}
 		status = ""
 	default:
 		http.Error(w, "Status must be known, ignored, or empty", http.StatusBadRequest)
@@ -2233,7 +2252,7 @@ func (a *API) handleLemmaState(w http.ResponseWriter, r *http.Request, auth *Aut
 		return
 	}
 
-	writeJSON(w, http.StatusOK, LemmaStateResponse{
+	writeJSON(w, http.StatusOK, LemmaStateResponse{Surface: surface,
 		Lang:   lang,
 		Lemma:  lemma,
 		POS:    pos,
@@ -2253,15 +2272,15 @@ func (a *API) handleLemmaStates(w http.ResponseWriter, r *http.Request, auth *Au
 		return
 	}
 
-	keys := make([]store.LemmaKey, 0, len(req.Lemmas))
-	seen := make(map[store.LemmaKey]struct{}, len(req.Lemmas))
+	keys := make([]store.SurfaceKey, 0, len(req.Lemmas))
+	seen := make(map[store.SurfaceKey]struct{}, len(req.Lemmas))
 	for _, item := range req.Lemmas {
 		lemma := strings.TrimSpace(item.Lemma)
 		pos := strings.ToUpper(strings.TrimSpace(item.POS))
 		if lemma == "" || pos == "" {
 			continue
 		}
-		key := store.LemmaKey{Lemma: lemma, POS: pos}
+		key := store.SurfaceKey{Surface: strings.TrimSpace(item.Surface), Lemma: lemma, POS: pos}
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -2269,7 +2288,7 @@ func (a *API) handleLemmaStates(w http.ResponseWriter, r *http.Request, auth *Au
 		keys = append(keys, key)
 	}
 
-	states, err := a.store.BatchLemmaStates(auth.UserID, lang, keys)
+	states, err := a.store.BatchSurfaceStates(auth.UserID, lang, keys)
 	if err != nil {
 		http.Error(w, "Database error", http.StatusInternalServerError)
 		return
@@ -2281,7 +2300,7 @@ func (a *API) handleLemmaStates(w http.ResponseWriter, r *http.Request, auth *Au
 		if status == "" {
 			continue
 		}
-		resp.States = append(resp.States, LemmaStateLookupItem{
+		resp.States = append(resp.States, LemmaStateLookupItem{Surface: key.Surface,
 			Lemma:  key.Lemma,
 			POS:    key.POS,
 			Status: status,
@@ -2575,6 +2594,7 @@ type ParseResponse struct {
 // confident Meaning Check, so this is the only ambiguity branch shipped: the UI
 // never presents one candidate as "the" intended sense.
 type AmbiguousSurface struct {
+	Known      []LemmaStateLookupItem     `json:"known,omitempty"`
 	Surface    string                     `json:"surface"`
 	Example    string                     `json:"example,omitempty"`
 	Candidates []store.AmbiguityCandidate `json:"candidates"`
@@ -2698,7 +2718,7 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 			parserChapterWords[i] = parsed.Chapters[i].Words
 		}
 	}
-	parsed.Words = a.expandSentencesToWords(parsed.Sentences, parserWords, parsed.Lang, dictCandidates, dictGlosses, checkedGlossKeys)
+	parsed.Words = a.expandSentencesToWords(parsed.Sentences, parserWords, parsed.Lang, dictCandidates, dictGlosses, checkedGlossKeys, auth != nil)
 
 	// Per-chapter Words use the same parser-selected-token rule so switching to
 	// a chapter view cannot surface a different (lemma, pos) set for the same
@@ -2709,8 +2729,12 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			chSentences := chapterSentenceSubset(parsed.Sentences, i)
-			parsed.Chapters[i].Words = a.expandSentencesToWords(chSentences, parserChapterWords[i], parsed.Lang, dictCandidates, dictGlosses, checkedGlossKeys)
-			parsed.Chapters[i].LemmaCount = len(parsed.Chapters[i].Words)
+			parsed.Chapters[i].Words = a.expandSentencesToWords(chSentences, parserChapterWords[i], parsed.Lang, dictCandidates, dictGlosses, checkedGlossKeys, auth != nil)
+			unique := map[store.LemmaKey]bool{}
+			for _, word := range parsed.Chapters[i].Words {
+				unique[store.LemmaKey{Lemma: word.Lemma, POS: word.POS}] = true
+			}
+			parsed.Chapters[i].LemmaCount = len(unique)
 		}
 	}
 
@@ -2725,14 +2749,18 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 	// stateless. Computed after expansion so uniqueForms is already collected.
 	var ambiguousSurfaces []AmbiguousSurface
 	if auth != nil {
-		applyLemmaStatesInPlace(a.store, auth.UserID, parsed.Lang, parsed.Words)
+		ambiguousSurfaces = a.ambiguousSurfacesFor(uniqueForms, parsed.Lang, parsed.Sentences)
+		if err := applySurfaceStates(a.store, auth.UserID, parsed.Lang, parsed.Words, ambiguousSurfaces); err != nil {
+			log.Printf("api: word states: %v", err)
+		}
 		for i := range parsed.Chapters {
 			if stopIfAbandoned(w, r) {
 				return
 			}
-			applyLemmaStatesInPlace(a.store, auth.UserID, parsed.Lang, parsed.Chapters[i].Words)
+			if err := applySurfaceStates(a.store, auth.UserID, parsed.Lang, parsed.Chapters[i].Words, nil); err != nil {
+				log.Printf("api: chapter states: %v", err)
+			}
 		}
-		ambiguousSurfaces = a.ambiguousSurfacesFor(uniqueForms, parsed.Lang, parsed.Sentences)
 	}
 
 	// Must come last before the reply: a lookup cut short above leaves a
@@ -2758,7 +2786,7 @@ func (a *API) HandleParse(w http.ResponseWriter, r *http.Request) {
 // appears in (context for the meaning check). Sorted by surface for a stable
 // wire order. Errors are logged and swallowed - ambiguity metadata is additive;
 // a lookup failure must not drop the parse result the learner just spent compute
-// on (same posture as applyLemmaStatesInPlace).
+// on (as for other optional parse decorations).
 func (a *API) ambiguousSurfacesFor(uniqueForms []string, lang string, sentences []parsecore.SentenceResult) []AmbiguousSurface {
 	if len(uniqueForms) == 0 {
 		return nil
@@ -2825,37 +2853,38 @@ func chapterSentenceSubset(sentences []parsecore.SentenceResult, idx int) []pars
 	return out
 }
 
-// applyLemmaStatesInPlace fills LearningState on each WordEntry from the
-// user's per-(lemma, pos) state map. A single BatchLemmaStates call per slice
-// keeps the per-chapter passes cheap relative to the original 41-request
-// architecture they replace. Errors are logged and swallowed - the lemma
-// state is decorative, not load-bearing, and an error path here would
-// otherwise mask the parse result the user just spent compute on.
-func applyLemmaStatesInPlace(db *store.DB, userID int64, lang string, words []parsecore.WordEntry) {
-	if len(words) == 0 {
-		return
-	}
-	keys := make([]store.LemmaKey, 0, len(words))
-	for _, w := range words {
-		if strings.TrimSpace(w.Lemma) == "" || strings.TrimSpace(w.POS) == "" {
-			continue
+// All forms in one learner row differ only in case. Also restore known
+// alternatives, even when the parser selected a different meaning.
+func applySurfaceStates(db *store.DB, userID int64, lang string, words []parsecore.WordEntry, ambiguities []AmbiguousSurface) error {
+	keys := make([]store.SurfaceKey, 0, len(words))
+	for _, word := range words {
+		surface := word.Lemma
+		if len(word.Forms) > 0 {
+			surface = word.Forms[0]
 		}
-		keys = append(keys, store.LemmaKey{Lemma: w.Lemma, POS: w.POS})
+		keys = append(keys, store.SurfaceKey{Surface: surface, Lemma: word.Lemma, POS: word.POS})
 	}
-	if len(keys) == 0 {
-		return
+	for _, amb := range ambiguities {
+		for _, c := range amb.Candidates {
+			keys = append(keys, store.SurfaceKey{Surface: amb.Surface, Lemma: c.Lemma, POS: c.POS})
+		}
 	}
-	states, err := db.BatchLemmaStates(userID, lang, keys)
+	states, err := db.BatchSurfaceStates(userID, lang, keys)
 	if err != nil {
-		log.Printf("api: BatchLemmaStates(%s): %v", lang, err)
-		return
+		return err
 	}
 	for i := range words {
-		key := store.LemmaKey{Lemma: words[i].Lemma, POS: words[i].POS}
-		if status := states[key]; status != "" {
-			words[i].LearningState = status
+		words[i].LearningState = states[keys[i]]
+	}
+	for i, amb := range ambiguities {
+		for _, c := range amb.Candidates {
+			key := store.SurfaceKey{Surface: amb.Surface, Lemma: c.Lemma, POS: c.POS}
+			if states[key] == "known" {
+				ambiguities[i].Known = append(ambiguities[i].Known, LemmaStateLookupItem{Surface: key.Surface, Lemma: key.Lemma, POS: key.POS, Status: "known"})
+			}
 		}
 	}
+	return nil
 }
 
 func (a *API) HandleParseSessions(w http.ResponseWriter, r *http.Request) {

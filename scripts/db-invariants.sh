@@ -63,6 +63,7 @@ FROM (
    AND i.lang = k.lang
    AND i.lemma = k.lemma
    AND i.pos = k.pos
+  WHERE k.pending = 0
   UNION ALL
   SELECT 'parse_feedback_orphan_sessions', COUNT(*)
   FROM parse_feedback pf

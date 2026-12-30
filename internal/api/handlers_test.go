@@ -507,8 +507,8 @@ func TestHandleParseChaptersPayloadReturnsPerChapterWordsAndState(t *testing.T) 
 	if len(resp.Chapters[1].Words) == 0 {
 		t.Fatalf("chapter 1 has no Words; handler should re-aggregate per chapter")
 	}
-	// LemmaCount should match the produced Words length (handler sets it).
-	if resp.Chapters[0].LemmaCount != len(resp.Chapters[0].Words) {
+	// Kissa and kissoja share a lemma but must be separate actions.
+	if resp.Chapters[0].LemmaCount != 2 || len(resp.Chapters[0].Words) != 3 {
 		t.Fatalf("chapter 0 lemma_count=%d but len(words)=%d", resp.Chapters[0].LemmaCount, len(resp.Chapters[0].Words))
 	}
 	// kissa must appear in both chapters' Words (it's in both).
@@ -542,6 +542,9 @@ func TestHandleParseChaptersPayloadReturnsPerChapterWordsAndState(t *testing.T) 
 	for chIdx, ch := range resp.Chapters {
 		gotKnown := false
 		for _, w := range ch.Words {
+			if w.Forms[0] == "kissoja" && w.LearningState != "" {
+				t.Fatal("kissa must not cover kissoja")
+			}
 			if w.Lemma == "kissa" && w.POS == "NOUN" && w.LearningState == "known" {
 				gotKnown = true
 			}
@@ -2049,7 +2052,7 @@ func TestKnownWordsImportListAndDelete(t *testing.T) {
 		t.Fatalf("known_words=%d want 2 (%+v)", len(listResp.KnownWords), listResp.KnownWords)
 	}
 
-	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/known-words?lang=FI&lemma=kissa&pos=NOUN", nil)
+	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/known-words?lang=FI&lemma=kissa&pos=NOUN&surface=kissoja", nil)
 	for _, cookie := range cookies {
 		deleteReq.AddCookie(cookie)
 	}
@@ -5834,4 +5837,43 @@ func createTestUserForAPI(t *testing.T, api *API, email string) *store.User {
 		t.Fatalf("GetOrCreateUser: %v", err)
 	}
 	return user
+}
+
+func TestInspectTracksInflectionsIndependently(t *testing.T) {
+	api := newTestAPI(t)
+	api.analyze = func(_ *store.DB, lang, _, parser string) (*parsecore.ParseResult, error) {
+		return &parsecore.ParseResult{Lang: lang, Parser: parser, TotalTokens: 3, Sentences: []parsecore.SentenceResult{
+			{Text: "Kissa.", Tokens: []parsecore.TokenResult{{Form: "Kissa", Lemma: "kissa", POS: "NOUN"}}},
+			{Text: "Kissan kissan.", Tokens: []parsecore.TokenResult{{Form: "Kissan", Lemma: "kissa", POS: "NOUN"}, {Form: "kissan", Lemma: "kissa", POS: "NOUN"}}},
+		}}, nil
+	}
+	mux := newTestMux(t, api)
+	cookies := loginAndReturnCookies(t, mux, "exact@example.com")
+	call := func(method, path, data string, out any) {
+		t.Helper()
+		req := requestWithCookies(httptest.NewRequest(method, path, strings.NewReader(data)), cookies)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+		if out != nil {
+			if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	call("POST", "/api/lemma-state", `{"lang":"FI","lemma":"kissa","pos":"NOUN","surface":"kissan","status":"known"}`, nil)
+	var parsed ParseResponse
+	call("POST", "/api/parse", `{"lang":"FI","text":"Kissa. Kissan kissan."}`, &parsed)
+	if len(parsed.Words) != 2 || parsed.Words[0].Count != 2 || parsed.Words[0].LearningState != "known" || parsed.Words[1].LearningState != "" || parsed.Words[1].ExampleSentence != "Kissa." {
+		t.Fatalf("expected only the two genitive occurrences known: %+v", parsed.Words)
+	}
+	call("POST", "/api/lemma-state", `{"lang":"FI","lemma":"kissa","pos":"NOUN","surface":"Kissa","status":"known"}`, nil)
+	call("DELETE", "/api/known-words?lang=FI&lemma=kissa&pos=NOUN&surface=kissan", "", nil)
+	var states LemmaStateLookupResponse
+	call("POST", "/api/lemma-states", `{"lang":"FI","lemmas":[{"lemma":"kissa","pos":"NOUN","surface":"kissa"},{"lemma":"kissa","pos":"NOUN","surface":"kissan"}]}`, &states)
+	if len(states.States) != 1 || states.States[0].Status != "known" || states.States[0].Surface != "kissa" {
+		t.Fatalf("deleting one form must leave its sibling known: %+v", states)
+	}
 }

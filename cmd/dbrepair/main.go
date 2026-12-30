@@ -154,6 +154,19 @@ func main() {
 	fmt.Println("\nClean.")
 }
 
+// A pending spelling names one candidate for display and deletion only.
+// dbrepair can also run before the server migrates a legacy database.
+func confirmedKnownTable(db *sql.DB) (string, error) {
+	var hasPending bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('user_known_lemmas') WHERE name = 'pending')`).Scan(&hasPending); err != nil {
+		return "", err
+	}
+	if !hasPending {
+		return "user_known_lemmas", nil
+	}
+	return "(SELECT * FROM user_known_lemmas WHERE pending = 0)", nil
+}
+
 // report prints every violation group and returns how many were non-empty.
 func report(db *sql.DB) (int, error) {
 	var groups int
@@ -188,9 +201,13 @@ func report(db *sql.DB) (int, error) {
 
 	fmt.Println("\nKnown/ignored contradictions (a lemma marked both known and ignored)")
 	fmt.Println(strings.Repeat("-", 72))
+	known, err := confirmedKnownTable(db)
+	if err != nil {
+		return 0, err
+	}
 	var contradictions int
 	if err := db.QueryRow(`
-		SELECT COUNT(*) FROM user_known_lemmas k
+		SELECT COUNT(DISTINCT i.rowid) FROM ` + known + ` k
 		  JOIN user_ignored_lemmas i
 		    ON i.user_id = k.user_id AND i.lang = k.lang
 		   AND i.lemma = k.lemma AND i.pos = k.pos`).Scan(&contradictions); err != nil {
@@ -199,7 +216,7 @@ func report(db *sql.DB) (int, error) {
 	if contradictions > 0 {
 		groups++
 		fmt.Printf("  %d (lemma, pos) in both tables   (-fix: drop the ignored row; known wins,\n", contradictions)
-		fmt.Println("      matching how BatchLemmaStates already reports them)")
+		fmt.Println("      preserving confirmed evidence for every form)")
 	} else {
 		fmt.Println("  none")
 	}
@@ -261,6 +278,10 @@ func nullGuard(c orphanCheck) string {
 }
 
 func repair(db *sql.DB) error {
+	known, err := confirmedKnownTable(db)
+	if err != nil {
+		return err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -288,11 +309,11 @@ func repair(db *sql.DB) error {
 		}
 	}
 
-	// Known wins over ignored, matching BatchLemmaStates' `case known:` order.
+	// Confirmed evidence wins over a contradictory ignore. A pending form never does.
 	if _, err := tx.Exec(`
 		DELETE FROM user_ignored_lemmas
 		 WHERE EXISTS (
-		     SELECT 1 FROM user_known_lemmas k
+		     SELECT 1 FROM ` + known + ` k
 		      WHERE k.user_id = user_ignored_lemmas.user_id
 		        AND k.lang    = user_ignored_lemmas.lang
 		        AND k.lemma   = user_ignored_lemmas.lemma

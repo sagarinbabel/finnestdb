@@ -1636,14 +1636,14 @@ func TestDeckComprehension(t *testing.T) {
 		t.Fatalf("baseline top unlock=%+v want kissa or nähdä (2 tokens each)", stats.TopUnlocks)
 	}
 
-	// kissa known covers two positions; juoda known covers the homonym
+	// kissa known covers two positions; juo/juoda known covers the homonym
 	// position via the ANY-candidate rule even though juo/NOUN is unknown;
 	// ignored Pekka counts as covered (reading proxy, not study queue).
 	if err := db.MarkLemmaKnown(user.ID, "FI", "kissa", "NOUN"); err != nil {
 		t.Fatalf("MarkLemmaKnown kissa: %v", err)
 	}
-	if err := db.MarkLemmaKnown(user.ID, "FI", "juoda", "VERB"); err != nil {
-		t.Fatalf("MarkLemmaKnown juoda: %v", err)
+	if err := db.MarkSurfaceKnown(user.ID, "FI", "juo", "juoda", "VERB"); err != nil {
+		t.Fatalf("MarkSurfaceKnown juo: %v", err)
 	}
 	if err := db.MarkLemmaIgnored(user.ID, "FI", "Pekka", "PROPN"); err != nil {
 		t.Fatalf("MarkLemmaIgnored Pekka: %v", err)

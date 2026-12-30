@@ -115,8 +115,8 @@ func TestQueueWalkMatchesFullSortOnAwkwardDates(t *testing.T) {
 			}
 		}
 		if seed%3 == 0 {
-			mustExec(t, db, `INSERT OR IGNORE INTO user_known_lemmas (user_id, lang, lemma, pos)
-				SELECT user_id, lang, lemma, pos FROM cards WHERE lemma <> 'talo'`)
+			mustExec(t, db, `INSERT OR IGNORE INTO user_known_lemmas (user_id, lang, lemma, pos, surface_norm)
+				SELECT user_id, lang, lemma, pos, surface_norm FROM cards WHERE lemma <> 'talo'`)
 		}
 		for _, analyzed := range []bool{false, true} {
 			if analyzed {

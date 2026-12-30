@@ -405,8 +405,8 @@ test('user can mark result rows known or ignored from inspect results', async ({
   await expect(secondRow.locator('.word-pill-known.is-active')).toBeVisible();
 
   expect(captured).toEqual([
-    { lang: 'FI', lemma: 'laulaa', pos: 'VERB', status: 'ignored' },
-    { lang: 'FI', lemma: 'pankki', pos: 'NOUN', status: 'known' },
+    { lang: 'FI', lemma: 'laulaa', pos: 'VERB', surface: 'lauloi', status: 'ignored' },
+    { lang: 'FI', lemma: 'pankki', pos: 'NOUN', surface: 'pankkiin', status: 'known' },
   ]);
 });
 
@@ -1401,4 +1401,33 @@ test('inspect lede references the active language by name', async ({ page }) => 
   await expect(page.locator('#inspect-lede')).toContainText(/Paste Estonian text/);
   // And: the legacy per-page radio is gone.
   await expect(page.locator('#inspect-lang')).toHaveCount(0);
+});
+
+test('two inflections have independent Known buttons and removal targets one spelling', async ({ page }) => {
+  await mockMe(page, 'user');
+  const words = ['kissa', 'kissan'].map(surface => ({ lemma: 'kissa', pos: 'NOUN', forms: [surface], count: 1 }));
+  await page.route('**/api/parse', route => route.fulfill({ json: { lang: 'FI', total_tokens: 2, words } }));
+  let surface = '';
+  await page.route('**/api/lemma-state', route => {
+    surface = route.request().postDataJSON().surface;
+    return route.fulfill({ json: { status: 'known' } });
+  });
+  await page.goto('/#/inspect');
+  await page.locator('#inspect-text').fill('Kissa kissan.');
+  await page.getByRole('button', { name: 'Parse text' }).click();
+  await expect(page.locator('#results-page')).toHaveClass(/active/);
+  await openWordsTab(page);
+  await page.locator('.word-pill-known[data-surface="kissan"]').click();
+  await expect(page.locator('.word-pill-known.is-active')).toHaveCount(1);
+  expect(surface).toBe('kissan');
+  await expect(page.locator('.word-pill-known[data-surface="kissa"]')).toHaveText('Unknown');
+  await page.route('**/api/known-words*', route => route.fulfill({ json: {
+    known_words: ['kissa', 'kissan'].map(surface => ({ lang: 'FI', lemma: 'kissa', pos: 'NOUN', surface })),
+  } }));
+  await page.goto('/#/vocab');
+  const removed = page.waitForRequest(r => r.method() === 'DELETE');
+  await page.getByRole('button', { name: 'Remove kissan', exact: true }).click();
+  expect(new URL((await removed).url()).searchParams.get('surface')).toBe('kissan');
+  await expect(page.locator('.known-word-chip')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Remove kissa', exact: true })).toBeVisible();
 });

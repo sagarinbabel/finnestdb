@@ -72,7 +72,7 @@ func oldNextReviewCardQuery(userID int64, deckID *int64, lang string, remainingN
 	             AND c.mwe_id IS NULL
 	             AND NOT EXISTS (
 	                 SELECT 1 FROM user_known_lemmas uk
-	                  WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos
+	                  WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos AND uk.pending = 0 AND uk.surface_norm = c.surface_norm
 	             )
 	             AND NOT EXISTS (
 	                 SELECT 1 FROM user_ignored_lemmas ui
@@ -268,7 +268,7 @@ func seedRandomReviewData(t *testing.T, db *DB, rnd *rand.Rand) (users, decks []
 		}
 		for i := 0; i < 2; i++ {
 			lemma, pos := word()
-			insert(`INSERT OR IGNORE INTO user_known_lemmas (user_id, lang, lemma, pos) VALUES (?, ?, ?, ?)`, u, langs[i], lemma, pos)
+			insert(`INSERT OR IGNORE INTO user_known_lemmas (user_id, lang, lemma, pos, surface_norm) VALUES (?1, ?2, ?3, ?4, normalize_surface(?3))`, u, langs[i], lemma, pos)
 			lemma, pos = word()
 			insert(`INSERT OR IGNORE INTO user_ignored_lemmas (user_id, lang, lemma, pos) VALUES (?, ?, ?, ?)`, u, langs[i], lemma, pos)
 		}

@@ -124,8 +124,8 @@ func TestCatalogCoverageMath(t *testing.T) {
 	}
 	half := len(target.Lemmas) / 2
 	for _, l := range target.Lemmas[:half] {
-		if err := api.store.MarkLemmaKnown(user.ID, "FI", l.Lemma, l.POS); err != nil {
-			t.Fatalf("MarkLemmaKnown: %v", err)
+		if err := api.store.MarkSurfaceKnown(user.ID, "FI", l.Surface, l.Lemma, l.POS); err != nil {
+			t.Fatalf("MarkSurfaceKnown: %v", err)
 		}
 	}
 	wantPct := int(float64(half)/float64(len(target.Lemmas))*100 + 0.5)

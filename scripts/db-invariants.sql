@@ -44,7 +44,8 @@ JOIN user_ignored_lemmas i
   ON i.user_id = k.user_id
  AND i.lang = k.lang
  AND i.lemma = k.lemma
- AND i.pos = k.pos;
+ AND i.pos = k.pos
+WHERE k.pending = 0;
 
 SELECT 'parse_feedback_orphan_sessions' AS check_name, COUNT(*) AS count
 FROM parse_feedback pf

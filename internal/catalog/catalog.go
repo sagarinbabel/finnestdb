@@ -84,24 +84,25 @@ type Metrics struct {
 	Score float64 `json:"score"`
 }
 
-// LemmaCount is one precomputed (lemma, pos) entry with the number of token
+// LemmaCount is one precomputed (surface, lemma, pos) entry with the number of token
 // occurrences in the text. The lemma set (ignoring counts) is what coverage
 // intersects against; counts let the UI weight coverage by occurrence if it
 // wants to later.
 type LemmaCount struct {
-	Lemma string `json:"lemma"`
-	POS   string `json:"pos"`
-	Count int    `json:"count"`
+	Surface string `json:"surface"`
+	Lemma   string `json:"lemma"`
+	POS     string `json:"pos"`
+	Count   int    `json:"count"`
 }
 
 // Entry is one Embedded Text's checked-in metadata. Full text lives in the
 // separate embedded fixture named by Fixture and is loaded lazily.
 type Entry struct {
-	ID       string `json:"id"`
-	Language string `json:"language"` // "fi" or "et"
-	Title    string `json:"title"`
-	Author   string `json:"author,omitempty"`
-	Genre    Genre  `json:"genre"`
+	ID        string `json:"id"`
+	Language  string `json:"language"` // "fi" or "et"
+	Title     string `json:"title"`
+	Author    string `json:"author,omitempty"`
+	Genre     Genre  `json:"genre"`
 	SourceURL string `json:"source_url,omitempty"`
 	// CorpusSource names where the text came from (e.g. "project-gutenberg",
 	// "finnest-original"). License is the plain redistribution basis; both are
@@ -132,7 +133,7 @@ type Entry struct {
 
 	// Fixture is the embedded plain-text filename under data/ (basename only).
 	Fixture string `json:"fixture"`
-	// Lemmas is the precomputed (lemma, pos) + count list for the text.
+	// Lemmas is the precomputed (surface, lemma, pos) + count list for the text.
 	Lemmas []LemmaCount `json:"lemmas"`
 }
 
@@ -191,17 +192,18 @@ func Text(id string) (string, error) {
 	return string(b), nil
 }
 
-// KnownLemma is the minimal (lemma, pos) shape used to compute coverage. It
+// KnownLemma is the minimal (surface, lemma, pos) shape used to compute coverage. It
 // mirrors the fields of store.KnownLemma without importing the store package,
 // keeping this package free of a database dependency.
 type KnownLemma struct {
-	Lemma string
-	POS   string
+	Surface string
+	Lemma   string
+	POS     string
 }
 
-// Coverage returns the fraction of the text's distinct (lemma, pos) entries
+// Coverage returns the fraction of the text's distinct (surface, lemma, pos) entries
 // that appear in the learner's known set, in [0,1], plus the matched and total
-// distinct-lemma counts. Matching is case-insensitive on lemma and exact on
+// distinct form counts. Matching is case-insensitive on lemma and exact on
 // POS, mirroring how known words are stored. A text with no lemmas returns 0.
 func (e Entry) Coverage(known []KnownLemma) (fraction float64, matched, total int) {
 	total = len(e.Lemmas)
@@ -210,18 +212,21 @@ func (e Entry) Coverage(known []KnownLemma) (fraction float64, matched, total in
 	}
 	knownSet := make(map[string]struct{}, len(known))
 	for _, k := range known {
-		knownSet[coverageKey(k.Lemma, k.POS)] = struct{}{}
+		knownSet[coverageKey(k.Surface, k.Lemma, k.POS)] = struct{}{}
 	}
 	for _, l := range e.Lemmas {
-		if _, ok := knownSet[coverageKey(l.Lemma, l.POS)]; ok {
+		if _, ok := knownSet[coverageKey(l.Surface, l.Lemma, l.POS)]; ok {
 			matched++
 		}
 	}
 	return float64(matched) / float64(total), matched, total
 }
 
-func coverageKey(lemma, pos string) string {
-	return strings.ToLower(lemma) + "\x00" + pos
+func coverageKey(surface, lemma, pos string) string {
+	if surface == "" {
+		surface = lemma
+	}
+	return strings.ToLower(strings.TrimSpace(surface)) + "\x00" + strings.ToLower(lemma) + "\x00" + pos
 }
 
 // SortEntries orders entries for stable presentation: by language, then genre,

@@ -32,12 +32,12 @@ type CatalogCoverage struct {
 // the list. The full (lemma, pos) list and fixture text are intentionally
 // omitted; text is fetched lazily via /api/catalog/{id}/text.
 type CatalogEntryResponse struct {
-	ID          string `json:"id"`
-	Language    string `json:"language"`
-	Title       string `json:"title"`
-	Author      string `json:"author,omitempty"`
-	Genre       string `json:"genre"`
-	Difficulty  string `json:"difficulty"`
+	ID         string `json:"id"`
+	Language   string `json:"language"`
+	Title      string `json:"title"`
+	Author     string `json:"author,omitempty"`
+	Genre      string `json:"genre"`
+	Difficulty string `json:"difficulty"`
 	// DifficultyReview is "pending" until a human sanity-checks the bucket.
 	// The client can surface this so an unreviewed label is not presented as
 	// authoritative.
@@ -90,7 +90,7 @@ func (a *API) handleCatalog(w http.ResponseWriter, r *http.Request, auth *AuthCo
 			return
 		}
 		knownByLang[lang] = toCatalogKnown(known)
-		hasKnown[lang] = len(known) > 0
+		hasKnown[lang] = len(knownByLang[lang]) > 0
 	}
 
 	resp := CatalogResponse{
@@ -222,7 +222,9 @@ func (a *API) handleCatalogText(w http.ResponseWriter, r *http.Request, auth *Au
 func toCatalogKnown(known []store.KnownLemma) []catalog.KnownLemma {
 	out := make([]catalog.KnownLemma, 0, len(known))
 	for _, k := range known {
-		out = append(out, catalog.KnownLemma{Lemma: k.Lemma, POS: k.POS})
+		if !k.Pending {
+			out = append(out, catalog.KnownLemma{Surface: k.Surface, Lemma: k.Lemma, POS: k.POS})
+		}
 	}
 	return out
 }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-07-04",
+  "generated": "2026-12-30",
   "entries": [
     {
       "id": "et-tallinn-vanalinn-article",
@@ -33,739 +33,1030 @@
       "fixture": "et-tallinn-vanalinn-article.txt",
       "lemmas": [
         {
+          "surface": "10",
           "lemma": "10",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "11.–15",
           "lemma": "11.–15",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "1220",
           "lemma": "1220",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "13",
           "lemma": "13",
           "pos": "NUM",
           "count": 2
         },
         {
+          "surface": "14",
           "lemma": "14",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "15",
           "lemma": "15",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "1997",
           "lemma": "1997",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "eesti",
           "lemma": "Eesti",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "euroopa",
           "lemma": "Euroopa",
           "pos": "PROPN",
           "count": 2
         },
         {
+          "surface": "liivimaa",
           "lemma": "Liivimaa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "niguliste",
           "lemma": "Niguliste",
           "pos": "PROPN",
           "count": 1
         },
         {
+          "surface": "põhja-euroopa",
           "lemma": "Põhja-Euroopa",
           "pos": "PROPN",
           "count": 1
         },
         {
+          "surface": "tallinn",
           "lemma": "Tallinn",
           "pos": "PROPN",
-          "count": 6
+          "count": 1
         },
         {
+          "surface": "tallinna",
+          "lemma": "Tallinn",
+          "pos": "PROPN",
+          "count": 5
+        },
+        {
+          "surface": "toompea",
           "lemma": "Toompea",
           "pos": "PROPN",
-          "count": 3
+          "count": 2
         },
         {
+          "surface": "toompeale",
+          "lemma": "Toompea",
+          "pos": "PROPN",
+          "count": 1
+        },
+        {
+          "surface": "unesco",
           "lemma": "UNESCO",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "aastast",
           "lemma": "aasta",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "aastate",
+          "lemma": "aasta",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ajal",
           "lemma": "aeg",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "aitade",
           "lemma": "ait",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "alguses",
           "lemma": "algus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "alla",
           "lemma": "alla",
           "pos": "ADP",
           "count": 1
         },
         {
+          "surface": "alles",
           "lemma": "alles",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "arhitektuuri",
           "lemma": "arhitektuur",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "asus",
           "lemma": "ask",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "asula",
           "lemma": "asula",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "asum",
           "lemma": "asum",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "asuvat",
           "lemma": "asuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "eelkõige",
           "lemma": "eelkõige",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "eestlaste",
           "lemma": "eestlane",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ehitamist",
           "lemma": "ehitamine",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "elumajad",
           "lemma": "elumaja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "endine",
           "lemma": "endine",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "erilisus",
           "lemma": "erilisus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "esialgseis",
           "lemma": "esialgne",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "esimese",
           "lemma": "esimene",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "esimene",
           "lemma": "esimene",
           "pos": "NUM",
           "count": 2
         },
         {
+          "surface": "esindushooned",
           "lemma": "esindushoone",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hakati",
           "lemma": "hakkama",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "hansa",
           "lemma": "hansa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hansalinnana",
           "lemma": "hansalinn",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "henriku",
           "lemma": "henriku",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hooneid",
           "lemma": "hoone",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hõlmab",
           "lemma": "hõlmama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ida",
           "lemma": "ida",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "idakaubandust",
           "lemma": "idakaubandus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ja",
           "lemma": "ja",
           "pos": "CCONJ",
           "count": 13
         },
         {
+          "surface": "jooksul",
           "lemma": "jooks",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "juhtiv",
           "lemma": "juhtiv",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "juures",
           "lemma": "juur",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "jäi",
           "lemma": "jääma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kadunud",
           "lemma": "kadunud",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "kaitsepühakule",
           "lemma": "kaitsepühak",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kasutama",
           "lemma": "kasutama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kaupmeeste",
           "lemma": "kaupmees",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "keskmes",
           "lemma": "kese",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "keskaegsel",
           "lemma": "keskaegne",
           "pos": "ADJ",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "keskaegses",
+          "lemma": "keskaegne",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "keskaegset",
+          "lemma": "keskaegne",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "kesklinna",
           "lemma": "kesklinn",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kirik",
           "lemma": "kirik",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "kiriku",
+          "lemma": "kirik",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kirikud",
+          "lemma": "kirik",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "koos",
           "lemma": "koos",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kroonikas",
           "lemma": "kroonika",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kruntide",
           "lemma": "krunt",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kui",
           "lemma": "kui",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "kujunenud",
           "lemma": "kujunema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kunagiste",
           "lemma": "kunagine",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "kuulub",
           "lemma": "kuuluma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kõige",
           "lemma": "kõik",
           "pos": "PRON",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kõik",
+          "lemma": "kõik",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "kõrgendiku",
           "lemma": "kõrgendik",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kõrgendikul",
+          "lemma": "kõrgendik",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "künkale",
           "lemma": "küngas",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ladudega",
           "lemma": "ladu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "laienes",
           "lemma": "laienema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "liige",
           "lemma": "liige",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "liidu",
           "lemma": "liit",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "linnust",
           "lemma": "lind",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "linn",
           "lemma": "linn",
           "pos": "NOUN",
-          "count": 5
+          "count": 1
         },
         {
+          "surface": "linna",
+          "lemma": "linn",
+          "pos": "NOUN",
+          "count": 4
+        },
+        {
+          "surface": "linnakodanike",
           "lemma": "linnakodanik",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "linnus",
           "lemma": "linnus",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "linnuse",
+          "lemma": "linnus",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "lyndanise",
           "lemma": "lyndanise",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lähikonnas",
           "lemma": "lähikond",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maailmapärandi",
           "lemma": "maailmapärand",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mainitud",
           "lemma": "mainitud",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "meremeeste",
           "lemma": "meremees",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mereranda",
           "lemma": "mererand",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "miljöös",
           "lemma": "miljöö",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "millest",
           "lemma": "mill",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mil",
           "lemma": "mis",
           "pos": "PRON",
-          "count": 4
+          "count": 1
         },
         {
+          "surface": "mis",
+          "lemma": "mis",
+          "pos": "PRON",
+          "count": 3
+        },
+        {
+          "surface": "mõõtmeis",
           "lemma": "mõõde",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nikolausele",
           "lemma": "nikolausele",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nimega",
           "lemma": "nimi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nimistusse",
           "lemma": "nimistu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ning",
           "lemma": "ning",
           "pos": "CCONJ",
           "count": 3
         },
         {
+          "surface": "oli",
           "lemma": "olema",
           "pos": "VERB",
-          "count": 8
+          "count": 1
         },
         {
+          "surface": "on",
+          "lemma": "olema",
+          "pos": "VERB",
+          "count": 7
+        },
+        {
+          "surface": "oluline",
           "lemma": "oluline",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "olulisemad",
           "lemma": "olulisem",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "omakorda",
           "lemma": "omakorda",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "ordulinnus",
           "lemma": "ordulinnus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "osa",
           "lemma": "osa",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "osi",
+          "lemma": "osa",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "paiknes",
           "lemma": "paiknema",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "paiknev",
+          "lemma": "paiknema",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "paljud",
           "lemma": "palju",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "paremini",
           "lemma": "paremini",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "peaaegu",
           "lemma": "peaaegu",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "pealinnadest",
           "lemma": "pealinn",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "piirid",
           "lemma": "piir",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "piirkonda",
           "lemma": "piirkond",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "platsiga",
           "lemma": "plats",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "platsi",
           "lemma": "plats",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pooles",
           "lemma": "pool",
           "pos": "ADP",
           "count": 1
         },
         {
+          "surface": "praegune",
           "lemma": "praegune",
           "pos": "ADJ",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "praeguse",
+          "lemma": "praegune",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "pärast",
           "lemma": "pärast",
           "pos": "ADP",
           "count": 1
         },
         {
+          "surface": "põhikujul",
           "lemma": "põhikuju",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "põhjaküljele",
           "lemma": "põhjakülg",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "põhja",
           "lemma": "põhjama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "põhjapoolsema",
           "lemma": "põhjapoolsem",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pühitsetud",
           "lemma": "pühitsema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "püsinud",
           "lemma": "püsima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "püstitati",
           "lemma": "püstitama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "raekoda",
           "lemma": "raekoda",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
-          "lemma": "rajama",
-          "pos": "VERB",
+          "surface": "raekoja",
+          "lemma": "raekoda",
+          "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "rajama",
+          "lemma": "rajama",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "rajati",
+          "lemma": "rajama",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "rohkesti",
           "lemma": "rohkesti",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "saanud",
           "lemma": "saama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sadama",
           "lemma": "sadam",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sadamakohana",
           "lemma": "sadamakoht",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sadamalinn",
           "lemma": "sadamalinn",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sajandi",
           "lemma": "sajand",
           "pos": "NOUN",
-          "count": 5
+          "count": 3
         },
         {
+          "surface": "sajandil",
+          "lemma": "sajand",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "saksa",
           "lemma": "saks",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sealhulgas",
           "lemma": "sealhulgas",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "seda",
           "lemma": "see",
           "pos": "PRON",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "selle",
+          "lemma": "see",
+          "pos": "PRON",
+          "count": 2
+        },
+        {
+          "surface": "seisneb",
           "lemma": "seisnema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "struktuuris",
           "lemma": "struktuur",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suunas",
           "lemma": "suunama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suurem",
           "lemma": "suurem",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "säilinud",
           "lemma": "säilima",
           "pos": "VERB",
           "count": 3
         },
         {
+          "surface": "teadaolev",
           "lemma": "teadaolev",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "teised",
           "lemma": "teine",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "teistest",
+          "lemma": "teine",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "teises",
           "lemma": "teine",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "tekkis",
           "lemma": "tekkima",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "tervenisti",
           "lemma": "tervenisti",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "tervikuna",
           "lemma": "tervik",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "turg",
           "lemma": "turg",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "turuplats",
           "lemma": "turuplats",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tänapäeva",
           "lemma": "tänapäev",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tänavavõrk",
           "lemma": "tänavavõrk",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tänini",
           "lemma": "tänini",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "vahele",
           "lemma": "vahe",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vanalinn",
           "lemma": "vanalinn",
           "pos": "NOUN",
-          "count": 4
+          "count": 1
         },
         {
+          "surface": "vanalinna",
+          "lemma": "vanalinn",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "vanalinnas",
+          "lemma": "vanalinn",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "vanim",
           "lemma": "vanim",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "välja",
           "lemma": "välja",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "väärtuslikumaid",
           "lemma": "väärtuslikum",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "ühte",
           "lemma": "üks",
           "pos": "NUM",
-          "count": 2
+          "count": 1
+        },
+        {
+          "surface": "üks",
+          "lemma": "üks",
+          "pos": "NUM",
+          "count": 1
         }
       ]
     },
@@ -800,336 +1091,499 @@
       "fixture": "et-mesipuu-poem.txt",
       "lemmas": [
         {
+          "surface": "a'al",
           "lemma": "a'al",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "eest",
           "lemma": "eest",
           "pos": "ADP",
           "count": 1
         },
         {
+          "surface": "ei",
           "lemma": "ei",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "hing",
           "lemma": "hing",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "hoole",
           "lemma": "hoog",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ikka",
           "lemma": "iga",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ihkad",
           "lemma": "ihkama",
           "pos": "VERB",
-          "count": 3
+          "count": 2
         },
         {
+          "surface": "ihkaks",
+          "lemma": "ihkama",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "isamaa",
           "lemma": "isamaa",
           "pos": "NOUN",
           "count": 4
         },
         {
+          "surface": "ja",
           "lemma": "ja",
           "pos": "CCONJ",
           "count": 11
         },
         {
+          "surface": "jõuavad",
           "lemma": "jõudma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ka",
           "lemma": "ka",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "kahtlusest",
           "lemma": "kahtlus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kes",
           "lemma": "kes",
           "pos": "PRON",
           "count": 2
         },
         {
+          "surface": "kesk",
           "lemma": "kesk",
           "pos": "ADP",
           "count": 2
         },
         {
+          "surface": "kipud",
           "lemma": "kipp",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kodu",
           "lemma": "kodu",
           "pos": "NOUN",
-          "count": 4
+          "count": 2
         },
         {
+          "surface": "koduta",
+          "lemma": "kodu",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "koju",
+          "lemma": "kodu",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kodumaad",
           "lemma": "kodumaa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuhu",
           "lemma": "kuhu",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "kust",
           "lemma": "kusi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuid",
           "lemma": "kuu",
           "pos": "NOUN",
-          "count": 8
+          "count": 1
         },
         {
+          "surface": "kuis",
+          "lemma": "kuu",
+          "pos": "NOUN",
+          "count": 7
+        },
+        {
+          "surface": "kõuepilv",
           "lemma": "kõuepilv",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "langevad",
           "lemma": "langema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "leiad",
           "lemma": "leidma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lendab",
           "lemma": "lendama",
           "pos": "VERB",
-          "count": 5
+          "count": 3
         },
         {
+          "surface": "lendavad",
+          "lemma": "lendama",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "lennaku",
+          "lemma": "lendama",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "lillesse",
           "lemma": "lill",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "lillest",
+          "lemma": "lill",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ma",
           "lemma": "ma",
           "pos": "PRON",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "mul",
+          "lemma": "ma",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "mesipuu",
           "lemma": "mesipuu",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "mind",
           "lemma": "mina",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "mis",
           "lemma": "mis",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "nii",
           "lemma": "nii",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "oh",
           "lemma": "oh",
           "pos": "INTJ",
           "count": 2
         },
         {
+          "surface": "ole",
           "lemma": "olema",
           "pos": "VERB",
-          "count": 4
+          "count": 1
         },
         {
-          "lemma": "otsima",
+          "surface": "oled",
+          "lemma": "olema",
           "pos": "VERB",
           "count": 3
         },
         {
+          "surface": "otsid",
+          "lemma": "otsima",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "otsin",
+          "lemma": "otsima",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "poole",
           "lemma": "pool",
           "pos": "NUM",
           "count": 12
         },
         {
+          "surface": "puhugu",
           "lemma": "puhuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "püüad",
           "lemma": "püüdma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "raal",
           "lemma": "raal",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rahuta",
           "lemma": "rahu",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "raskel",
           "lemma": "raske",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "rusuja",
           "lemma": "rusuja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rõhub",
           "lemma": "rõhuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sind",
           "lemma": "sa",
           "pos": "PRON",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "sinu",
+          "lemma": "sa",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "sul",
+          "lemma": "sa",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "siiski",
           "lemma": "siiski",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "sa",
           "lemma": "sina",
           "pos": "PRON",
-          "count": 12
+          "count": 11
         },
         {
+          "surface": "sina",
+          "lemma": "sina",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "suren",
           "lemma": "surema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "surmakuul",
           "lemma": "surmakuul",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "surmatuul",
           "lemma": "surmatuul",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "säält",
           "lemma": "säält",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "süda",
           "lemma": "süda",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "teed",
           "lemma": "tee",
           "pos": "NOUN",
-          "count": 4
+          "count": 3
         },
         {
+          "surface": "teele",
+          "lemma": "tee",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ta",
           "lemma": "tema",
           "pos": "PRON",
-          "count": 7
+          "count": 2
         },
         {
+          "surface": "tema",
+          "lemma": "tema",
+          "pos": "PRON",
+          "count": 5
+        },
+        {
+          "surface": "tuhanded",
           "lemma": "tuhat",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "tuksud",
           "lemma": "tuks",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "tund",
           "lemma": "tund",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "tunniga",
+          "lemma": "tund",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "tungides",
           "lemma": "tung",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tõuseb",
           "lemma": "tõusma",
           "pos": "VERB",
           "count": 3
         },
         {
+          "surface": "vaeva",
           "lemma": "vaev",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vastu",
           "lemma": "vastu",
           "pos": "ADP",
           "count": 2
         },
         {
+          "surface": "veel",
           "lemma": "veel",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "viivad",
           "lemma": "viima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "viskab",
           "lemma": "viskama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "voole",
           "lemma": "voog",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "välja",
           "lemma": "välja",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "väljamaal",
           "lemma": "väljamaa",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "ärkan",
           "lemma": "ärkama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "õhkad",
           "lemma": "õhkama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ülesse",
           "lemma": "ülesse",
           "pos": "ADV",
           "count": 1
@@ -1167,966 +1621,1345 @@
       "fixture": "et-linnu-keel-story.txt",
       "lemmas": [
         {
+          "surface": "mõegaga",
           "lemma": "Mõega",
           "pos": "PROPN",
           "count": 2
         },
         {
+          "surface": "aga",
           "lemma": "aga",
           "pos": "CCONJ",
           "count": 5
         },
         {
+          "surface": "ajasiwad",
           "lemma": "ajasiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "astusiwad",
           "lemma": "astusiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "eest",
           "lemma": "eest",
           "pos": "ADP",
           "count": 2
         },
         {
+          "surface": "ehk",
           "lemma": "ehk",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "ei",
           "lemma": "ei",
           "pos": "ADV",
           "count": 4
         },
         {
+          "surface": "eks",
           "lemma": "eks",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "enam",
           "lemma": "enam",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "enne",
           "lemma": "enne",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "et",
           "lemma": "et",
           "pos": "CCONJ",
           "count": 4
         },
         {
+          "surface": "hammustas",
           "lemma": "hammustama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "harja",
           "lemma": "hari",
           "pos": "NOUN",
-          "count": 3
+          "count": 2
         },
         {
+          "surface": "harjaga",
+          "lemma": "hari",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "hari",
           "lemma": "harima",
           "pos": "VERB",
           "count": 5
         },
         {
+          "surface": "herra",
           "lemma": "herra",
           "pos": "NOUN",
           "count": 13
         },
         {
+          "surface": "herral",
           "lemma": "herral",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "himustada",
           "lemma": "himustama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "hobust",
           "lemma": "hobu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hobune",
           "lemma": "hobune",
           "pos": "NOUN",
-          "count": 9
+          "count": 1
         },
         {
+          "surface": "hobuse",
+          "lemma": "hobune",
+          "pos": "NOUN",
+          "count": 4
+        },
+        {
+          "surface": "hobused",
+          "lemma": "hobune",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "hobuste",
+          "lemma": "hobune",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "hoia",
           "lemma": "hoidma",
           "pos": "VERB",
-          "count": 7
+          "count": 6
         },
         {
+          "surface": "hoiab",
+          "lemma": "hoidma",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "hoobiga",
           "lemma": "hoop",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hüppama",
           "lemma": "hüppama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ja",
           "lemma": "ja",
           "pos": "CCONJ",
           "count": 15
         },
         {
+          "surface": "jahu",
           "lemma": "jahuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "jalutama",
           "lemma": "jalutama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "juba",
           "lemma": "juba",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "jumala",
           "lemma": "jumal",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "juure",
           "lemma": "juur",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "juures",
+          "lemma": "juur",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "jälle",
           "lemma": "jälle",
           "pos": "ADV",
           "count": 4
         },
         {
+          "surface": "järele",
           "lemma": "järele",
           "pos": "ADP",
           "count": 2
         },
         {
+          "surface": "jõuudsiwad",
           "lemma": "jõuudsiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ka",
           "lemma": "ka",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "kaasa",
           "lemma": "kaasama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kahin",
           "lemma": "kahima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kannul",
           "lemma": "kann",
           "pos": "NOUN",
-          "count": 4
+          "count": 3
         },
         {
+          "surface": "kannus",
+          "lemma": "kann",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "katsu",
           "lemma": "katsuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kaupa",
           "lemma": "kaup",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "keel",
           "lemma": "kee",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "keeta",
+          "lemma": "kee",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "keegi",
           "lemma": "keegi",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "keelega",
           "lemma": "keel",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "keeda",
           "lemma": "keema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "keetmise",
           "lemma": "keetmise",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kes",
           "lemma": "kes",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "kihin",
           "lemma": "kihtima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kiireste",
           "lemma": "kiirest",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kikki",
           "lemma": "kikki",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "kindad",
           "lemma": "kinnas",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "kodu",
           "lemma": "kodu",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "kodus",
+          "lemma": "kodu",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "koju",
+          "lemma": "kodu",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "korraga",
           "lemma": "kord",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kudas",
           "lemma": "kuda",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "kui",
           "lemma": "kui",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "kuninga",
           "lemma": "kuningas",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kunni",
           "lemma": "kunn",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kutsus",
           "lemma": "kutsu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuub",
           "lemma": "kuub",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kuue",
+          "lemma": "kuub",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kuulajate",
           "lemma": "kuulaja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuule",
           "lemma": "kuulma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "käe",
           "lemma": "käsi",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kõrwu",
           "lemma": "kõrwu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "küll",
           "lemma": "küll",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "külwatud",
           "lemma": "külwatud",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "küsima",
           "lemma": "küsima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "küündla",
           "lemma": "küündla",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lakkus",
           "lemma": "lakkuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lase",
           "lemma": "laskma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "leeme",
           "lemma": "leem",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lendas",
           "lemma": "lendama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "linnu",
           "lemma": "lind",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "linnukeelt",
           "lemma": "linnukeel",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "lipsti",
           "lemma": "lipsti",
           "pos": "INTJ",
           "count": 1
         },
         {
+          "surface": "lugu",
           "lemma": "lugu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lähemalle",
           "lemma": "lähemale",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "läksiwad",
           "lemma": "läksiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lööma",
           "lemma": "lööm",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "löö",
           "lemma": "lööma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "maas",
           "lemma": "maa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maha",
           "lemma": "maha",
           "pos": "ADV",
           "count": 8
         },
         {
+          "surface": "maitse",
           "lemma": "maitsma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "millalgi",
           "lemma": "millalgi",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "mind",
           "lemma": "mina",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "läks",
           "lemma": "minema",
           "pos": "VERB",
-          "count": 4
+          "count": 2
         },
         {
+          "surface": "mine",
+          "lemma": "minema",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "minna",
+          "lemma": "minema",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "midagi",
           "lemma": "miski",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "mitte",
           "lemma": "mitte",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "muud",
           "lemma": "muu",
           "pos": "INTJ",
           "count": 1
         },
         {
+          "surface": "mõisa",
           "lemma": "mõis",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mõlemad",
           "lemma": "mõlemad",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "mõttesse",
           "lemma": "mõte",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mütsiga",
           "lemma": "müts",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "müts",
           "lemma": "müts",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nagu",
           "lemma": "nagu",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "neljapäew",
           "lemma": "neljapäew",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nihutasiwad",
           "lemma": "nihutasiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nii",
           "lemma": "nii",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "niikaua",
           "lemma": "niikaua",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "ning",
           "lemma": "ning",
           "pos": "CCONJ",
           "count": 8
         },
         {
+          "surface": "näed",
           "lemma": "nägema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "nägiwad",
           "lemma": "nägiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nähtawalle",
           "lemma": "nähtawalle",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nõiast",
           "lemma": "nõid",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nõuu",
           "lemma": "nõuu",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "nõuuks",
+          "lemma": "nõuu",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "nüüd",
           "lemma": "nüüd",
           "pos": "ADV",
           "count": 4
         },
         {
+          "surface": "oli",
           "lemma": "olema",
           "pos": "VERB",
-          "count": 9
+          "count": 8
         },
         {
+          "surface": "olnud",
+          "lemma": "olema",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "oliwad",
           "lemma": "oliwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ootasiwad",
           "lemma": "ootasiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pajast",
           "lemma": "pada",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pahane",
           "lemma": "pahanema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "panema",
           "lemma": "panema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "peaaegu",
           "lemma": "peaaegu",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "peale",
           "lemma": "peale",
           "pos": "ADP",
           "count": 1
         },
         {
+          "surface": "peeneks",
           "lemma": "peen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "pidi",
           "lemma": "pidama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "pidiwad",
           "lemma": "pidiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pistma",
           "lemma": "pistma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "poisi",
           "lemma": "poiss",
           "pos": "NOUN",
-          "count": 9
+          "count": 2
         },
         {
+          "surface": "poisil",
+          "lemma": "poiss",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "poisile",
+          "lemma": "poiss",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "poiss",
+          "lemma": "poiss",
+          "pos": "NOUN",
+          "count": 5
+        },
+        {
+          "surface": "pooleni",
           "lemma": "pool",
           "pos": "ADP",
           "count": 1
         },
         {
+          "surface": "puruks",
           "lemma": "puru",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "päewal",
           "lemma": "päewal",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pärast",
           "lemma": "pärast",
           "pos": "ADP",
           "count": 2
         },
         {
+          "surface": "põgenejate",
           "lemma": "põgenejate",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "põgeneda",
           "lemma": "põgenema",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "põgenema",
+          "lemma": "põgenema",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "põues",
           "lemma": "põu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "põuue",
           "lemma": "põuue",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ratsa",
           "lemma": "ratsa",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "roast",
           "lemma": "roog",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ruttasiwad",
           "lemma": "ruttasiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rääkida",
           "lemma": "rääkima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sind",
           "lemma": "sa",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "saatis",
           "lemma": "saatma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sabas",
           "lemma": "saba",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "seal",
           "lemma": "seal",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "see",
           "lemma": "see",
           "pos": "PRON",
-          "count": 4
+          "count": 2
         },
         {
+          "surface": "sellega",
+          "lemma": "see",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "sest",
+          "lemma": "see",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "seesama",
           "lemma": "seesama",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "selga",
           "lemma": "selg",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "seljast",
+          "lemma": "selg",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "sellsamal",
           "lemma": "sellsama",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "seltsis",
           "lemma": "seltsima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "siin",
           "lemma": "siin",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "siis",
           "lemma": "siis",
           "pos": "ADV",
           "count": 4
         },
         {
+          "surface": "silitas",
           "lemma": "silitama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "silmapilgul",
           "lemma": "silmapilk",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "sa",
           "lemma": "sina",
           "pos": "PRON",
           "count": 2
         },
         {
+          "surface": "sirtsus",
           "lemma": "sirts",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "soost",
           "lemma": "soo",
           "pos": "INTJ",
           "count": 1
         },
         {
+          "surface": "soo",
           "lemma": "soo",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "suri",
           "lemma": "surema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "surma",
           "lemma": "surmama",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suus",
           "lemma": "suu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sädemeke",
           "lemma": "sädemeke",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sõitjatele",
           "lemma": "sõitja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sõita",
           "lemma": "sõitma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sõitsiwad",
           "lemma": "sõitsiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "söö",
           "lemma": "sööma",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "teda",
           "lemma": "ta",
           "pos": "PRON",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "temaga",
+          "lemma": "ta",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "tahtis",
           "lemma": "tahtma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "talli",
           "lemma": "tall",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "targa",
           "lemma": "tark",
           "pos": "ADJ",
-          "count": 3
+          "count": 2
         },
         {
+          "surface": "tark",
+          "lemma": "tark",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "tegemist",
           "lemma": "tegemine",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tegiwad",
           "lemma": "tegiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "teisel",
           "lemma": "teine",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tema",
           "lemma": "tema",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "tilga",
           "lemma": "tilk",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "tilk",
+          "lemma": "tilk",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "tuapoisi",
           "lemma": "tuapoisi",
           "pos": "NOUN",
           "count": 4
         },
         {
+          "surface": "tuapoiss",
           "lemma": "tuapoiss",
           "pos": "NOUN",
           "count": 4
         },
         {
+          "surface": "tuhandate",
           "lemma": "tuhandate",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tulnud",
           "lemma": "tulema",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tuluke",
           "lemma": "tuluke",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "tulukese",
+          "lemma": "tuluke",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "tähendatud",
           "lemma": "tähendama",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "täis",
           "lemma": "täima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "täitma",
           "lemma": "täitma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tõusis",
           "lemma": "tõusma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tõuusis",
           "lemma": "tõuusis",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "usinam",
           "lemma": "usinam",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "uss",
           "lemma": "uss",
           "pos": "NOUN",
-          "count": 11
+          "count": 1
         },
         {
+          "surface": "ussi",
+          "lemma": "uss",
+          "pos": "NOUN",
+          "count": 6
+        },
+        {
+          "surface": "ussid",
+          "lemma": "uss",
+          "pos": "NOUN",
+          "count": 3
+        },
+        {
+          "surface": "ussidel",
+          "lemma": "uss",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ussa",
           "lemma": "ussa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "wahutasiwad",
           "lemma": "wahutasiwad",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "walge",
           "lemma": "walge",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "warblane",
           "lemma": "warblane",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "warjul",
           "lemma": "warjul",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "warwul",
           "lemma": "warwul",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "weike",
           "lemma": "weike",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "wihane",
           "lemma": "wihane",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "wisake",
           "lemma": "wisake",
           "pos": "NOUN",
           "count": 3
         },
         {
+          "surface": "wiskas",
           "lemma": "wiskas",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "wäljas",
           "lemma": "wäljas",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "wõttis",
           "lemma": "wõttis",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ähkis",
           "lemma": "ähkima",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ära",
           "lemma": "ära",
           "pos": "ADV",
           "count": 5
         },
         {
+          "surface": "äär",
           "lemma": "äär",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "äärde",
+          "lemma": "äär",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "õhtu",
           "lemma": "õhtu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "õpetust",
           "lemma": "õpetus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "õppida",
           "lemma": "õppima",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "ööni",
           "lemma": "öö",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ühe",
           "lemma": "üks",
           "pos": "NUM",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "üks",
+          "lemma": "üks",
+          "pos": "NUM",
+          "count": 1
+        },
+        {
+          "surface": "ütles",
           "lemma": "ütlema",
           "pos": "VERB",
           "count": 4
@@ -2167,621 +3000,907 @@
       "fixture": "fi-sauna-article.txt",
       "lemmas": [
         {
+          "surface": "ajan",
           "lemma": "aika",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ajateltu",
           "lemma": "ajatella",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "alun",
           "lemma": "alku",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "asetelluilla",
           "lemma": "aseteltu",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "asuinsijaa",
           "lemma": "asuinsija",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "eli",
           "lemma": "eli",
           "pos": "CCONJ",
           "count": 2
         },
         {
+          "surface": "eri",
           "lemma": "eri",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "erilaisia",
           "lemma": "erilainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "erillinen",
           "lemma": "erillinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "heittämällä",
           "lemma": "heittää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "höyry",
           "lemma": "höyry",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ilmasta",
           "lemma": "ilma",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "isovenäläinen",
           "lemma": "isovenäläinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "itä-suomen",
           "lemma": "itä-suomen",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "itämerensuomalaisissa",
           "lemma": "itämerensuomalainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "ja",
           "lemma": "ja",
           "pos": "CCONJ",
           "count": 5
         },
         {
+          "surface": "joissa",
           "lemma": "joka",
           "pos": "PRON",
-          "count": 4
+          "count": 1
         },
         {
+          "surface": "joka",
+          "lemma": "joka",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "jonka",
+          "lemma": "joka",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "jossa",
+          "lemma": "joka",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "kaivettu",
           "lemma": "kaivaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "keskiajalla",
           "lemma": "keskiaika",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kielissä",
           "lemma": "kieli",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kiukaalla",
           "lemma": "kiuas",
           "pos": "NOUN",
-          "count": 4
+          "count": 2
         },
         {
+          "surface": "kiukaan",
+          "lemma": "kiuas",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kiukaasta",
+          "lemma": "kiuas",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kivet",
           "lemma": "kivi",
           "pos": "NOUN",
-          "count": 4
+          "count": 1
         },
         {
+          "surface": "kiville",
+          "lemma": "kivi",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "kiviä",
+          "lemma": "kivi",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kivikasa",
           "lemma": "kivikasa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kiviladelman",
           "lemma": "kiviladelma",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kostea",
           "lemma": "kostea",
           "pos": "ADJ",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kosteaa",
+          "lemma": "kostea",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "kosteutta",
           "lemma": "kosteus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kun",
           "lemma": "kun",
           "pos": "CCONJ",
           "count": 1
         },
         {
+          "surface": "kuoppa",
           "lemma": "kuoppa",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kuoppasaunoja",
           "lemma": "kuoppasauna",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kutsutaan",
           "lemma": "kutsua",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kuin",
           "lemma": "kuu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuumaa",
           "lemma": "kuuma",
           "pos": "ADJ",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "kuumaksi",
+          "lemma": "kuuma",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "kuumille",
+          "lemma": "kuuma",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "kuumennettu",
           "lemma": "kuumentaa",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kuumensi",
+          "lemma": "kuumentaa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "kylpemistä",
           "lemma": "kylpeminen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kysymyksessä",
           "lemma": "kysymys",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "liekit",
           "lemma": "liekki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lisäksi",
           "lemma": "lisä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lämmitettyä",
           "lemma": "lämmitetty",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lämmitettiin",
           "lemma": "lämmittää",
           "pos": "VERB",
-          "count": 5
+          "count": 1
         },
         {
+          "surface": "lämmitettävä",
+          "lemma": "lämmittää",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "lämmitetään",
+          "lemma": "lämmittää",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "lämmittivät",
+          "lemma": "lämmittää",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "lämpöä",
           "lemma": "lämpö",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "läpi",
           "lemma": "läpi",
           "pos": "POSTP",
           "count": 1
         },
         {
+          "surface": "löylyksi",
           "lemma": "löyly",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maahan",
           "lemma": "maa",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "maissa",
+          "lemma": "maa",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "maailmaa",
           "lemma": "maailma",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maakuoppaa",
           "lemma": "maakuoppa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maasaunoja",
           "lemma": "maasauna",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "majan",
           "lemma": "maja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mistä",
           "lemma": "mi",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "muinaisskandinaavinen",
           "lemma": "muinaisskandinaavinen",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "muissa",
           "lemma": "muu",
           "pos": "DET",
           "count": 2
         },
         {
+          "surface": "myöhäisempi",
           "lemma": "myöhäinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "myös",
           "lemma": "myös",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "sen",
           "lemma": "ne",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "nousevaa",
           "lemma": "nouseva",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "nousi",
           "lemma": "nousta",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "oli",
           "lemma": "olla",
           "pos": "VERB",
-          "count": 8
+          "count": 5
         },
         {
+          "surface": "olivat",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "ovat",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "on",
           "lemma": "on",
           "pos": "VERB",
           "count": 9
         },
         {
+          "surface": "osa",
           "lemma": "osa",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "osalta",
+          "lemma": "osa",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "peitettiin",
           "lemma": "peittää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "perusidea",
           "lemma": "perusidea",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "perustana",
           "lemma": "perusta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "perin",
           "lemma": "perä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pientä",
           "lemma": "pieni",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "pohjalla",
           "lemma": "pohja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "poteroa",
           "lemma": "potero",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pronssikautisia",
           "lemma": "pronssikautinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "puolilla",
           "lemma": "puola",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pysynyt",
           "lemma": "pysyä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "päälle",
           "lemma": "pää",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rakennelmia",
           "lemma": "rakennelma",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rakennetun",
           "lemma": "rakennettu",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "rakennuksen",
           "lemma": "rakennus",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "rakennus",
+          "lemma": "rakennus",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "rakennusteknisillä",
           "lemma": "rakennustekninen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "rakennettu",
           "lemma": "rakentaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ratkaisuilla",
           "lemma": "ratkaisu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "riippumatta",
           "lemma": "riippua",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "riukujen",
           "lemma": "riuku",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "saadaan",
           "lemma": "saada",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "samanlaisena",
           "lemma": "samanlainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "sana",
           "lemma": "sana",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "sanalla",
+          "lemma": "sana",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "sauna",
+          "lemma": "sauna",
+          "pos": "NOUN",
+          "count": 6
+        },
+        {
+          "surface": "saunan",
+          "lemma": "sauna",
+          "pos": "NOUN",
+          "count": 5
+        },
+        {
+          "surface": "saunat",
+          "lemma": "sauna",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "saunoja",
           "lemma": "sauna",
           "pos": "NOUN",
-          "count": 14
+          "count": 1
         },
         {
+          "surface": "saunakulttuureja",
           "lemma": "saunakulttuuri",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "saunakulttuuri",
+          "lemma": "saunakulttuuri",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "saunatilaan",
           "lemma": "saunatila",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "saunomista",
           "lemma": "saunominen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "savu",
           "lemma": "savu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "savusauna",
           "lemma": "savusauna",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sisältävä",
           "lemma": "sisältää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suomalaisen",
           "lemma": "suomalainen",
           "pos": "ADJ",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "suomalaiset",
+          "lemma": "suomalainen",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "suomalaistyyppisiä",
           "lemma": "suomalaistyyppisiä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suomenkielinen",
           "lemma": "suomenkielinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "suomessa",
           "lemma": "suomi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suoraan",
           "lemma": "suora",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "syntynyt",
           "lemma": "syntyä",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "säädetään",
           "lemma": "säätää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tai",
           "lemma": "tai",
           "pos": "CCONJ",
           "count": 5
         },
         {
+          "surface": "taljoilla",
           "lemma": "talja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tarkoittaa",
           "lemma": "tarkoittaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tarkoittaneen",
           "lemma": "tarkoittanut",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tila",
           "lemma": "tila",
           "pos": "NOUN",
           "count": 4
         },
         {
+          "surface": "toisistaan",
           "lemma": "toinen",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "tulipesän",
           "lemma": "tulipesä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tulisijalla",
           "lemma": "tulisija",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tuohella",
           "lemma": "tuohi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tupaa",
           "lemma": "tupa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "turpeella",
           "lemma": "turve",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tuuletusta",
           "lemma": "tuuletus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "näissä",
           "lemma": "tämä",
           "pos": "DET",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "tätä",
+          "lemma": "tämä",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "uuni",
           "lemma": "uuni",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "valettiin",
           "lemma": "valaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "vallinnut",
           "lemma": "vallita",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "vanha",
           "lemma": "vanha",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vanhimmat",
           "lemma": "vanhin",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "varaan",
           "lemma": "vara",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "varhaisimmat",
           "lemma": "varhaisin",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "varten",
           "lemma": "varten",
           "pos": "POSTP",
           "count": 1
         },
         {
+          "surface": "vastineet",
           "lemma": "vastine",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "vastineita",
+          "lemma": "vastine",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "vettä",
           "lemma": "vesi",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "vesihöyryä",
           "lemma": "vesihöyry",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "virossa",
           "lemma": "viro",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "voivat",
           "lemma": "voida",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "vuosisatojen",
           "lemma": "vuosisata",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "yksi",
           "lemma": "yksi",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "yksinomaan",
           "lemma": "yksinomaan",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "yleiseurooppalainen",
           "lemma": "yleiseurooppalainen",
           "pos": "ADJ",
           "count": 1
@@ -2822,526 +3941,661 @@
       "fixture": "fi-kesaaamu-poem.txt",
       "lemmas": [
         {
+          "surface": "aaltoaa",
           "lemma": "aallota",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "aamu",
           "lemma": "aamu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "aika",
           "lemma": "aika",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "ansaitseeko",
           "lemma": "ansaitseeko",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "armas",
           "lemma": "armas",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "asti",
           "lemma": "asti",
           "pos": "POSTP",
           "count": 1
         },
         {
+          "surface": "ehommasti",
           "lemma": "ehommasti",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "entistänsä",
           "lemma": "entinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "hehkuvaa",
           "lemma": "hehkuva",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "herännyt",
           "lemma": "herätä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "huomen",
           "lemma": "huomen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hymyileepi",
           "lemma": "hymyileepi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "isäinmaan",
           "lemma": "isäinmaan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "isänmaa",
           "lemma": "isänmaa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ja",
           "lemma": "ja",
           "pos": "CCONJ",
           "count": 1
         },
         {
+          "surface": "jylhiin",
           "lemma": "jylhä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "kaikki",
           "lemma": "kaikki",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "kaikkialla",
           "lemma": "kaikkialla",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "kaiku",
           "lemma": "kaiku",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kansa",
           "lemma": "kansa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kanteloinen",
           "lemma": "kanteloinen",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kastehelmet",
           "lemma": "kastehelmi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kilpamielin",
           "lemma": "kilpamieli",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kimaltaa",
           "lemma": "kimaltaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "koi",
           "lemma": "koi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "koitti",
           "lemma": "koittaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kukkimahan",
           "lemma": "kukkimahan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kukoistuksen",
           "lemma": "kukoistus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuuset",
           "lemma": "kuusi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "laakson",
           "lemma": "laakso",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "laaksohon",
           "lemma": "laaksohon",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lahjoja",
           "lemma": "lahja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "laiho",
           "lemma": "laiho",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lailla",
           "lemma": "laki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lauluinensa",
           "lemma": "laulu",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "laulut",
+          "lemma": "laulu",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "lehtoloissa",
           "lemma": "lehtoloka",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lempes",
           "lemma": "lempes",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lemmen",
           "lemma": "lempi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "levollisna",
           "lemma": "levollisna",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "linnut",
           "lemma": "lintu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "loistaa",
           "lemma": "loistaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "luonut",
           "lemma": "luoda",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "luoja",
           "lemma": "luoja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "luonto",
           "lemma": "luonto",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lähteensilmä",
           "lemma": "lähteensilmä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maa",
           "lemma": "maa",
           "pos": "NOUN",
-          "count": 4
+          "count": 1
         },
         {
+          "surface": "maamme",
+          "lemma": "maa",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "mailla",
+          "lemma": "maa",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "maille",
+          "lemma": "maa",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "meille",
           "lemma": "me",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "metsän",
           "lemma": "metsä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mit",
           "lemma": "mi",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "määrin",
           "lemma": "määrä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nautittavaks",
           "lemma": "nautittavaks",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sen",
           "lemma": "ne",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "nuori",
           "lemma": "nuori",
           "pos": "ADJ",
           "count": 2
         },
         {
+          "surface": "nuoruus",
           "lemma": "nuoruus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nurmi",
           "lemma": "nurmi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nyt",
           "lemma": "nyt",
           "pos": "ADV",
           "count": 3
         },
         {
+          "surface": "on",
           "lemma": "on",
           "pos": "VERB",
           "count": 6
         },
         {
+          "surface": "oraat",
           "lemma": "oras",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pohjolahan",
           "lemma": "pohjolahan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "päivän",
           "lemma": "päivä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "riemukyyneleiss",
           "lemma": "riemukyyneleiss",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rinnoissamme",
           "lemma": "rinta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rotkoihinkin",
           "lemma": "rotkoihinkin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "runsain",
           "lemma": "runsas",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "saa",
           "lemma": "saada",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "saamme",
+          "lemma": "saada",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "sirkun",
           "lemma": "sirkku",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "soi",
           "lemma": "soi",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "soivat",
           "lemma": "soida",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sulo",
           "lemma": "sulo",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suloimpaa",
           "lemma": "suloimpaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sulomorsiamen",
           "lemma": "sulomorsian",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suonut",
           "lemma": "suoda",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suomenkielin",
           "lemma": "suomenkielin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suomenmielin",
           "lemma": "suomenmielin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suomen",
           "lemma": "suomi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sytyttää",
           "lemma": "sytyttää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "syöntäs",
           "lemma": "syöntäs",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "taas",
           "lemma": "taas",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "taistellaan",
           "lemma": "taistella",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "taivaan",
           "lemma": "taivas",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tarjoaa",
           "lemma": "tarjota",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tenhorunoillansa",
           "lemma": "tenhoruno",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "toimitaan",
           "lemma": "toimia",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "toistaa",
           "lemma": "toistaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tulta",
           "lemma": "tuli",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tunnustele",
           "lemma": "tunnustella",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tuolla",
           "lemma": "tuo",
           "pos": "DET",
           "count": 2
         },
         {
+          "surface": "tuoksahtaapi",
           "lemma": "tuoksahtaapi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tuta",
           "lemma": "tuta",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tyynnä",
           "lemma": "tyynnä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "täällä",
           "lemma": "tämä",
           "pos": "DET",
           "count": 2
         },
         {
+          "surface": "tää",
           "lemma": "tämä",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "uudestaan",
           "lemma": "uusi",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vaan",
           "lemma": "vain",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "vainioilla",
           "lemma": "vainio",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "valo",
           "lemma": "valo",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "varjot",
           "lemma": "varjo",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "viedä",
           "lemma": "viedä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "viestit",
           "lemma": "viesti",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vihannoivat",
           "lemma": "vihannoida",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "voi",
           "lemma": "voi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "voiko",
           "lemma": "voiko",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "voitti",
           "lemma": "voittaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "väinön",
           "lemma": "väinön",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "yön",
           "lemma": "yö",
           "pos": "NOUN",
           "count": 1
@@ -3382,1891 +4636,2935 @@
       "fixture": "fi-hiiri-pekka-story.txt",
       "lemmas": [
         {
+          "surface": "aina",
           "lemma": "aa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "aamuna",
           "lemma": "aamu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "aatetta",
           "lemma": "aate",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ahdashenkinen",
           "lemma": "ahdashenkinen",
           "pos": "ADJ",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "ahdashenkisen",
+          "lemma": "ahdashenkinen",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "aholan",
           "lemma": "aholan",
           "pos": "NOUN",
           "count": 4
         },
         {
+          "surface": "aiheuttivat",
           "lemma": "aiheuttaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "aika",
           "lemma": "aika",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ainakaan",
           "lemma": "ainakaan",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "ajattelikaan",
           "lemma": "ajattelikaan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "alallaan",
           "lemma": "ala",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "alaskäännettynä",
           "lemma": "alaskäännetty",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "alkoivat",
           "lemma": "alkaa",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "ammattia",
           "lemma": "ammatti",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "annettiin",
           "lemma": "antaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "askelensa",
           "lemma": "askel",
           "pos": "NOUN",
-          "count": 5
+          "count": 1
         },
         {
+          "surface": "askelet",
+          "lemma": "askel",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "askelten",
+          "lemma": "askel",
+          "pos": "NOUN",
+          "count": 2
+        },
+        {
+          "surface": "astumaan",
           "lemma": "astua",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "astumiksi",
           "lemma": "astuma",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "asussa",
           "lemma": "asu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ehdotus",
           "lemma": "ehdotus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ei",
           "lemma": "ei",
           "pos": "VERB",
-          "count": 8
+          "count": 7
         },
         {
+          "surface": "eivät",
+          "lemma": "ei",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "eikä",
           "lemma": "eikä",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "elinaikansa",
           "lemma": "elinaika",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "elintapojaan",
           "lemma": "elintapa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "elämän",
           "lemma": "elämä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "elätti",
           "lemma": "elätti",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "epäilleetkään",
           "lemma": "epäilleetkään",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "epäluulot",
           "lemma": "epäluulo",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "epärehellisyyden",
           "lemma": "epärehellisyys",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "epärehellisyyteen",
+          "lemma": "epärehellisyys",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ereyksessä",
           "lemma": "ereyksessä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "erittäin",
           "lemma": "eri",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "erikoisuutta",
           "lemma": "erikoisuus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "eräänä",
           "lemma": "eräs",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "etevä",
           "lemma": "etevä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "etköhän",
           "lemma": "etköhe",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "ettei",
           "lemma": "ettei",
           "pos": "CONTRACTION",
           "count": 1
         },
         {
+          "surface": "etteivät",
           "lemma": "etteivät",
           "pos": "CONTRACTION",
           "count": 2
         },
         {
+          "surface": "että",
           "lemma": "että",
           "pos": "CCONJ",
           "count": 10
         },
         {
+          "surface": "hakemaan",
           "lemma": "hakea",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "hakenut",
+          "lemma": "hakea",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "hankinnassa",
           "lemma": "hankinta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "harjoitti",
           "lemma": "harjoitti",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "harmaat",
           "lemma": "harmaa",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "harpponut",
           "lemma": "harppoa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "harrastanut",
           "lemma": "harrastaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "haukkumassa",
           "lemma": "haukkua",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "he",
           "lemma": "he",
           "pos": "PRON",
-          "count": 34
+          "count": 3
         },
         {
+          "surface": "hän",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 15
+        },
+        {
+          "surface": "häneen",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "hänelle",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 2
+        },
+        {
+          "surface": "hänellä",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "hänen",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 8
+        },
+        {
+          "surface": "hänestä",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "häntä",
+          "lemma": "he",
+          "pos": "PRON",
+          "count": 3
+        },
+        {
+          "surface": "heinästä",
           "lemma": "heinä",
           "pos": "NOUN",
-          "count": 5
+          "count": 1
         },
         {
+          "surface": "heinät",
+          "lemma": "heinä",
+          "pos": "NOUN",
+          "count": 3
+        },
+        {
+          "surface": "heinää",
+          "lemma": "heinä",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "heinäkasan",
           "lemma": "heinäkasa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hieman",
           "lemma": "hieman",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "hiirenkin",
           "lemma": "hiirenkin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "hiiri-pekan",
           "lemma": "hiiri-pekan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hiiri-pekka",
           "lemma": "hiiri-pekka",
           "pos": "NOUN",
           "count": 4
         },
         {
+          "surface": "hiljaisilla",
           "lemma": "hiljainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "hioi",
           "lemma": "hioa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "hoksannut",
           "lemma": "hoksata",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "huhtikuun",
           "lemma": "huhtikuu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hunsvottia",
           "lemma": "hunsvotti",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "huomaamattoman",
           "lemma": "huomaamaton",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "huvia",
           "lemma": "huvi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hyräili",
           "lemma": "hyräillä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "hyvinkin",
           "lemma": "hyvinkin",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "hyvyyttä",
           "lemma": "hyvyys",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "hätääntynyt",
           "lemma": "hätääntyä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ihastella",
           "lemma": "ihastella",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ihmeellisen",
           "lemma": "ihmeellinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "ihmetellä",
           "lemma": "ihmetellä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ihmisiksi",
           "lemma": "ihminen",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "ihmisiä",
+          "lemma": "ihminen",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ihmisten",
+          "lemma": "ihminen",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "ilmastolliset",
           "lemma": "ilmastollinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "ilmatieteellisiä",
           "lemma": "ilmatieteellinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "ilmeisesti",
           "lemma": "ilmeisesti",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "ilmeni",
           "lemma": "ilmetä",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "ilmenivät",
+          "lemma": "ilmetä",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "ilmoitti",
           "lemma": "ilmoittaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "iltayöstä",
           "lemma": "iltayö",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "intoutuu",
           "lemma": "intoutuu",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ison",
           "lemma": "iso",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "isännistä",
           "lemma": "isäntä",
           "pos": "NOUN",
-          "count": 8
+          "count": 1
         },
         {
+          "surface": "isännän",
+          "lemma": "isäntä",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "isännät",
+          "lemma": "isäntä",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "isäntä",
+          "lemma": "isäntä",
+          "pos": "NOUN",
+          "count": 4
+        },
+        {
+          "surface": "isäntää",
+          "lemma": "isäntä",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "itsensä",
           "lemma": "itse",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "itse",
           "lemma": "itse",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "ja",
           "lemma": "ja",
           "pos": "CCONJ",
           "count": 35
         },
         {
+          "surface": "jalaksienkin",
           "lemma": "jalaksienkin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "jalan",
           "lemma": "jalka",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "jalkaa",
+          "lemma": "jalka",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "jauhatti",
           "lemma": "jauhattaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "jo",
           "lemma": "jo",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "joilla",
           "lemma": "joka",
           "pos": "PRON",
-          "count": 6
+          "count": 1
         },
         {
+          "surface": "joka",
+          "lemma": "joka",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "jos",
+          "lemma": "joka",
+          "pos": "PRON",
+          "count": 3
+        },
+        {
+          "surface": "josta",
+          "lemma": "joka",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "jollakin",
           "lemma": "jokin",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "jotakin",
+          "lemma": "jokin",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "jonkun",
+          "lemma": "joku",
           "pos": "DET",
           "count": 2
         },
         {
+          "surface": "joskus",
           "lemma": "joku",
           "pos": "DET",
-          "count": 4
+          "count": 2
         },
         {
+          "surface": "joku",
           "lemma": "joku",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "jospa",
           "lemma": "jospa",
           "pos": "CCONJ",
           "count": 1
         },
         {
+          "surface": "joutui",
           "lemma": "joutua",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "juuri",
           "lemma": "juuri",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "jyväpussin",
           "lemma": "jyväpussi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "jäljet",
           "lemma": "jälki",
           "pos": "NOUN",
-          "count": 7
+          "count": 3
         },
         {
+          "surface": "jäljistä",
+          "lemma": "jälki",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "jälkeen",
+          "lemma": "jälki",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "jälkien",
+          "lemma": "jälki",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "jälkiä",
+          "lemma": "jälki",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "jättämistä",
           "lemma": "jättäminen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "jäisivät",
           "lemma": "jäädä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kaikista",
           "lemma": "kaikki",
           "pos": "DET",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kaikkien",
+          "lemma": "kaikki",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "kaksi",
           "lemma": "kaksi",
           "pos": "NUM",
           "count": 3
         },
         {
+          "surface": "kallellaan",
           "lemma": "kallellaan",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "kanssa",
           "lemma": "kanssa",
           "pos": "POSTP",
           "count": 1
         },
         {
+          "surface": "kasata",
           "lemma": "kasata",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "katselmusretkiä",
           "lemma": "katselmusretki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kehtaa",
           "lemma": "kehdata",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kelkkahäkin",
           "lemma": "kelkkahäkki",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kelkkahäkkinsä",
+          "lemma": "kelkkahäkki",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kerran",
           "lemma": "kerta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kesällä",
           "lemma": "kesä",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "kevätheiniä",
           "lemma": "kevätheinä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kiviin",
           "lemma": "kivi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kivinen",
           "lemma": "kivinen",
           "pos": "ADJ",
           "count": 2
         },
         {
+          "surface": "kohtauksen",
           "lemma": "kohtaus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "koiranleukainen",
           "lemma": "koiranleukainen",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kolmanneksen",
           "lemma": "kolmannes",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kolmekin",
           "lemma": "kolmeki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kolmiloikkaushyppyjä",
           "lemma": "kolmiloikkaushyppyjä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "koloissa",
           "lemma": "kolo",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kolon",
+          "lemma": "kolo",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kootut",
           "lemma": "koottu",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "korjaavan",
           "lemma": "korjaava",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "korkeudeltaan",
           "lemma": "korkeus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kotilaaksossaan",
           "lemma": "kotilaakso",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kovistellut",
           "lemma": "kovistella",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kuivista",
           "lemma": "kuiva",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "kuivuneet",
           "lemma": "kuivunut",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "kukaan",
           "lemma": "kukaan",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "kuitenkin",
           "lemma": "kukin",
           "pos": "PRON",
           "count": 2
         },
         {
+          "surface": "kulettua",
           "lemma": "kulettua",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuljettaa",
           "lemma": "kuljettaa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kulkea",
           "lemma": "kulkea",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kulkiessaan",
           "lemma": "kulkiessaan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kulkikin",
           "lemma": "kulkikin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kun",
           "lemma": "kun",
           "pos": "CCONJ",
           "count": 7
         },
         {
+          "surface": "kuin",
           "lemma": "kuu",
           "pos": "NOUN",
-          "count": 4
+          "count": 3
         },
         {
+          "surface": "kuulla",
+          "lemma": "kuu",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kuuhkivan",
           "lemma": "kuuhkivan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kuultava",
           "lemma": "kuulla",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "kuultu",
+          "lemma": "kuulla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "kuvasi",
           "lemma": "kuva",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kykene",
           "lemma": "kyetä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "kykynsä",
           "lemma": "kyky",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kylkeen",
           "lemma": "kylki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kylässä",
           "lemma": "kylä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kylähiiri",
           "lemma": "kylähiiri",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kyläkunnan",
           "lemma": "kyläkunta",
           "pos": "NOUN",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "kyläkunnassa",
+          "lemma": "kyläkunta",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kyläkunta",
+          "lemma": "kyläkunta",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "kyläläinen",
           "lemma": "kyläläinen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kyseessä",
           "lemma": "kyse",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "käpälälautaan",
           "lemma": "käpälälauta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "kärsi",
           "lemma": "kärsiä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "käydessään",
           "lemma": "käydessään",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "käydään",
           "lemma": "käydä",
           "pos": "VERB",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "käynyt",
+          "lemma": "käydä",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "käytteli",
           "lemma": "käytellä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "käytännössä",
           "lemma": "käytännössä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "köyhyyttä",
           "lemma": "köyhyys",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "laajalla",
           "lemma": "laaja",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "laitaa",
           "lemma": "laita",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lakannut",
           "lemma": "lakata",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lakki",
           "lemma": "lakki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lankeaisi",
           "lemma": "langeta",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lapikkaiden",
           "lemma": "lapikas",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ladolla",
           "lemma": "lato",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "ladolle",
+          "lemma": "lato",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "lautamiehenkin",
           "lemma": "lautamiehenkin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lautamiehen",
           "lemma": "lautamies",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "lautamies",
+          "lemma": "lautamies",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "lehmää",
           "lemma": "lehmä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "liene",
           "lemma": "liene",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "liian",
           "lemma": "liian",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "liikaa",
           "lemma": "liikaa",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "liikkeelle",
           "lemma": "liike",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "loi",
           "lemma": "loi",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "loipa",
           "lemma": "loipa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "loppuisivatkin",
           "lemma": "loppuisivatkin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lumessa",
           "lemma": "lumi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lumisade",
           "lemma": "lumisade",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lupauksen",
           "lemma": "lupaus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lyhetä",
           "lemma": "lyhetä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "lyhyet",
           "lemma": "lyhyt",
           "pos": "ADJ",
           "count": 2
         },
         {
+          "surface": "lähdetään",
           "lemma": "lähteä",
           "pos": "VERB",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "lähtivät",
+          "lemma": "lähteä",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "läiski",
           "lemma": "läiski",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "maassa",
           "lemma": "maa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maanlaadun",
           "lemma": "maanlaadun",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maanomistajat",
           "lemma": "maanomistaja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "maatilkku",
           "lemma": "maatilkku",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "maatilkullaan",
+          "lemma": "maatilkku",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "maatilkkusen",
           "lemma": "maatilkkune",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "matalaan",
           "lemma": "matala",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "matkaa",
           "lemma": "matka",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "meiltä",
           "lemma": "me",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "mene",
           "lemma": "mennä",
           "pos": "VERB",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "menivät",
+          "lemma": "mennä",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "mennä",
+          "lemma": "mennä",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "merkillinen",
           "lemma": "merkillinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "mistä",
           "lemma": "mi",
           "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "miten",
+          "lemma": "mi",
+          "pos": "PRON",
+          "count": 1
+        },
+        {
+          "surface": "mieheen",
+          "lemma": "mies",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "miehen",
+          "lemma": "mies",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "miehet",
+          "lemma": "mies",
+          "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "mies",
           "lemma": "mies",
           "pos": "NOUN",
-          "count": 6
+          "count": 2
         },
         {
+          "surface": "mikä",
           "lemma": "mikä",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "mitään",
           "lemma": "mikään",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "mitastaan",
           "lemma": "mitta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mittakaavassa",
           "lemma": "mittakaava",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mitätön",
           "lemma": "mitätön",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "moitituksi",
           "lemma": "moitittu",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "muodosta",
           "lemma": "muoto",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "mutta",
           "lemma": "mutta",
           "pos": "CCONJ",
           "count": 6
         },
         {
+          "surface": "muissa",
           "lemma": "muu",
           "pos": "DET",
-          "count": 5
+          "count": 1
         },
         {
+          "surface": "muun",
+          "lemma": "muu",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "muussa",
+          "lemma": "muu",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "muut",
+          "lemma": "muu",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "muuten",
+          "lemma": "muu",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "muuta",
           "lemma": "muu",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "muurarin",
           "lemma": "muurari",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "myllyssä",
           "lemma": "mylly",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "myöntäneet",
           "lemma": "myöntäneet",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "myönsivät",
           "lemma": "myöntää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "mökin",
           "lemma": "mökki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "narraamisesta",
           "lemma": "narraaminen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "narraa",
           "lemma": "narrata",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "nautittiin",
           "lemma": "nauttia",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "niin",
           "lemma": "ne",
           "pos": "DET",
-          "count": 34
+          "count": 6
         },
         {
+          "surface": "niistä",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "niitä",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "se",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 5
+        },
+        {
+          "surface": "sen",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 5
+        },
+        {
+          "surface": "siihen",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "siinä",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 5
+        },
+        {
+          "surface": "silloin",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 6
+        },
+        {
+          "surface": "sillä",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "siten",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "sitä",
+          "lemma": "ne",
+          "pos": "DET",
+          "count": 2
+        },
+        {
+          "surface": "ne",
           "lemma": "ne",
           "pos": "PRON",
           "count": 2
         },
         {
+          "surface": "neljä",
           "lemma": "neljä",
           "pos": "NUM",
           "count": 1
         },
         {
+          "surface": "nero",
           "lemma": "nero",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nimi",
           "lemma": "nimi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "no",
           "lemma": "no",
           "pos": "INTJ",
           "count": 1
         },
         {
+          "surface": "nurinoin",
           "lemma": "nurina",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "nyt",
           "lemma": "nyt",
           "pos": "ADV",
           "count": 4
         },
         {
+          "surface": "näkivät",
           "lemma": "nähdä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "näkeehän",
           "lemma": "näkeehän",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "näkymään",
           "lemma": "näkyä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ohi",
           "lemma": "ohi",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "oikeastaan",
           "lemma": "oikea",
           "pos": "ADJ",
-          "count": 3
+          "count": 2
         },
         {
+          "surface": "oikein",
+          "lemma": "oikea",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "oikeussaliin",
           "lemma": "oikeussali",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "olentoaan",
           "lemma": "olento",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "olihan",
           "lemma": "olihan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "lienee",
           "lemma": "olla",
           "pos": "VERB",
-          "count": 38
+          "count": 1
         },
         {
+          "surface": "ole",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "oli",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 24
+        },
+        {
+          "surface": "olisi",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "olisivat",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "olivat",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 7
+        },
+        {
+          "surface": "olla",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "ollut",
+          "lemma": "olla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "ollutkaan",
           "lemma": "ollutkaan",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "omalla",
           "lemma": "oma",
           "pos": "ADJ",
           "count": 2
         },
         {
+          "surface": "omaisuuden",
           "lemma": "omaisuus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "on",
           "lemma": "on",
           "pos": "VERB",
           "count": 3
         },
         {
+          "surface": "onko",
           "lemma": "onko",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "opintoretki",
           "lemma": "opintoretki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "opikseen",
           "lemma": "oppi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "osoittaa",
           "lemma": "osoittaa",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "osoittamaan",
+          "lemma": "osoittaa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "ottaen",
           "lemma": "ottaa",
           "pos": "VERB",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "ottamaan",
+          "lemma": "ottaa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "otti",
+          "lemma": "ottaa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "palataan",
           "lemma": "palata",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "paluumatkalla",
           "lemma": "paluumatka",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "papinkirja",
           "lemma": "papinkirja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pari",
           "lemma": "pari",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "paria",
+          "lemma": "pari",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "partaa",
           "lemma": "parta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pekallekin",
           "lemma": "pekallekin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "pekan",
           "lemma": "pekan",
           "pos": "NOUN",
           "count": 5
         },
         {
+          "surface": "pekalta",
           "lemma": "pekka",
           "pos": "NOUN",
-          "count": 7
+          "count": 1
         },
         {
+          "surface": "pekka",
+          "lemma": "pekka",
+          "pos": "NOUN",
+          "count": 5
+        },
+        {
+          "surface": "pekkaa",
+          "lemma": "pekka",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "pekkakin",
           "lemma": "pekkaki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "pelloilla",
           "lemma": "pelto",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "pelloille",
+          "lemma": "pelto",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "perunoita",
           "lemma": "peruna",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "perin",
           "lemma": "perä",
           "pos": "NOUN",
           "count": 5
         },
         {
+          "surface": "pettää",
           "lemma": "pettää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "pian",
           "lemma": "pian",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "pienen",
           "lemma": "pieni",
           "pos": "ADJ",
-          "count": 7
+          "count": 1
         },
         {
+          "surface": "pienessä",
+          "lemma": "pieni",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "pienet",
+          "lemma": "pieni",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "pieni",
+          "lemma": "pieni",
+          "pos": "ADJ",
+          "count": 3
+        },
+        {
+          "surface": "pieniltä",
+          "lemma": "pieni",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "pimeinä",
           "lemma": "pimeä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "pinta-alalla",
           "lemma": "pinta-ala",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "pinta-aloilta",
+          "lemma": "pinta-ala",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "pitkät",
           "lemma": "pitkä",
           "pos": "ADJ",
-          "count": 4
+          "count": 3
         },
         {
+          "surface": "pitkään",
+          "lemma": "pitkä",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "pitempään",
           "lemma": "pitkään",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "pitäisi",
           "lemma": "pitää",
           "pos": "VERB",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "pitää",
+          "lemma": "pitää",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "polskaa",
           "lemma": "polska",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "polttopuista",
           "lemma": "polttopuu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "puheet",
           "lemma": "puhe",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "puheliaat",
           "lemma": "puheliaat",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "puhelias",
           "lemma": "puhelias",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "pulskan",
           "lemma": "pulska",
           "pos": "ADJ",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "pulskat",
+          "lemma": "pulska",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "puita",
           "lemma": "puu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "puuhissa",
           "lemma": "puuha",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "päinvastaiseen",
           "lemma": "päinvastainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "pää",
           "lemma": "pää",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "rajojen",
           "lemma": "raja",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "renki",
           "lemma": "renki",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "riittivätkin",
           "lemma": "riittivätkin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "rikos",
           "lemma": "rikos",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "rikuton",
           "lemma": "rikuton",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "rosvon",
           "lemma": "rosvo",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "rosvot",
+          "lemma": "rosvo",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "runsaasti",
           "lemma": "runsaasti",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "ruumistaan",
           "lemma": "ruuma",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "saa",
           "lemma": "saada",
           "pos": "VERB",
-          "count": 7
+          "count": 1
         },
         {
-          "lemma": "saattaa",
+          "surface": "saanut",
+          "lemma": "saada",
           "pos": "VERB",
           "count": 2
         },
         {
+          "surface": "saatiin",
+          "lemma": "saada",
+          "pos": "VERB",
+          "count": 2
+        },
+        {
+          "surface": "sai",
+          "lemma": "saada",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "saisivat",
+          "lemma": "saada",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "saattanut",
+          "lemma": "saattaa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "saattoi",
+          "lemma": "saattaa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "saavan",
           "lemma": "saavan",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sade",
           "lemma": "sade",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sadot",
           "lemma": "sadot",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "salamyhkäistä",
           "lemma": "salamyhkäinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "samoissa",
           "lemma": "sama",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "samoinkuin",
           "lemma": "samoinkuin",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sanoi",
           "lemma": "sanoa",
           "pos": "VERB",
-          "count": 8
+          "count": 6
         },
         {
+          "surface": "sanottiin",
+          "lemma": "sanoa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "sanottu",
+          "lemma": "sanoa",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "sataneessa",
           "lemma": "satanut",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "satoa",
           "lemma": "satoa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "satoisaksi",
           "lemma": "satoisa",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "seikat",
           "lemma": "seikka",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "selitettävissä",
           "lemma": "selitettävissä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sellaisia",
           "lemma": "sellainen",
           "pos": "ADJ",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "sellaista",
+          "lemma": "sellainen",
+          "pos": "ADJ",
+          "count": 2
+        },
+        {
+          "surface": "selon",
           "lemma": "selon",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "selvästi",
           "lemma": "selvästi",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "semmoinen",
           "lemma": "semmoinen",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "seurailemaan",
           "lemma": "seurailla",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "sievän",
           "lemma": "sievä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "silmät",
           "lemma": "silmä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "sitten",
           "lemma": "sitten",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "sitäpaitsi",
           "lemma": "sitäpaitsi",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "suhteissa",
           "lemma": "suhde",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suovan",
           "lemma": "suovan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suut",
           "lemma": "suu",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suuntaan",
           "lemma": "suuntaan",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suuressa",
           "lemma": "suuri",
           "pos": "ADJ",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "suurta",
+          "lemma": "suuri",
+          "pos": "ADJ",
+          "count": 1
+        },
+        {
+          "surface": "suuruudesta",
           "lemma": "suuruus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "suvaitsematon",
           "lemma": "suvaita",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "suvaitsemattoman",
           "lemma": "suvaitsematon",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "syksyn",
           "lemma": "syksy",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "syvissä",
           "lemma": "syvä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "syynille",
           "lemma": "syyni",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "syynimies",
           "lemma": "syynimies",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "syypääksi",
           "lemma": "syypää",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "säärensä",
           "lemma": "sääri",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "sääret",
+          "lemma": "sääri",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "säästämättä",
           "lemma": "säästää",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "takaisin",
           "lemma": "takaisä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "taloudellista",
           "lemma": "taloudellinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "talvella",
           "lemma": "talvi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tavalla",
           "lemma": "tapa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tapahdu",
           "lemma": "tapahtua",
           "pos": "VERB",
-          "count": 3
+          "count": 1
         },
         {
+          "surface": "tapahtui",
+          "lemma": "tapahtua",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "tapahtunut",
+          "lemma": "tapahtua",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "tarkastusmiehet",
           "lemma": "tarkastusmies",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tarkan",
           "lemma": "tarkka",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "tarkoituksessa",
           "lemma": "tarkoitus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tarpeiden",
           "lemma": "tarve",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tasaiset",
           "lemma": "tasainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "tasapuolisesti",
           "lemma": "tasapuolisesti",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "tehdä",
           "lemma": "tehdä",
           "pos": "VERB",
-          "count": 5
+          "count": 2
         },
         {
+          "surface": "tehnyt",
+          "lemma": "tehdä",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "teki",
+          "lemma": "tehdä",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "tekivät",
+          "lemma": "tehdä",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "tekemänä",
           "lemma": "tekemä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tekevän",
           "lemma": "tekevä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tekijä",
           "lemma": "tekijä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tekosensa",
           "lemma": "tekonen",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tervehtimässä",
           "lemma": "tervehtiä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "terää",
           "lemma": "terä",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tilalle",
           "lemma": "tila",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tiukkaa",
           "lemma": "tiukka",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "toimeliaisuutta",
           "lemma": "toimeliaisuus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "toimintaansa",
           "lemma": "toiminta",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "toinen",
           "lemma": "toinen",
           "pos": "ADJ",
           "count": 2
         },
         {
+          "surface": "toisten",
           "lemma": "toinen",
           "pos": "DET",
           "count": 1
         },
         {
+          "surface": "torpanmies",
           "lemma": "torpanmies",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "torppansa",
           "lemma": "torppa",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tukkaa",
           "lemma": "tukka",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tulevan",
           "lemma": "tuleva",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "tulipa",
           "lemma": "tulipa",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "tuli",
           "lemma": "tulla",
           "pos": "VERB",
-          "count": 4
+          "count": 3
         },
         {
+          "surface": "tulivat",
+          "lemma": "tulla",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "tuloksista",
           "lemma": "tulos",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tunkeva",
           "lemma": "tunkeva",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "turhaan",
           "lemma": "turhaan",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "tuskinpa",
           "lemma": "tuskinpa",
           "pos": "INTJ",
           "count": 1
         },
         {
+          "surface": "tuumaa",
           "lemma": "tuuma",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "tyhmien",
           "lemma": "tyhmä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "näiden",
           "lemma": "tämä",
           "pos": "DET",
-          "count": 8
+          "count": 1
         },
         {
+          "surface": "nämä",
+          "lemma": "tämä",
+          "pos": "DET",
+          "count": 2
+        },
+        {
+          "surface": "tämän",
+          "lemma": "tämä",
+          "pos": "DET",
+          "count": 3
+        },
+        {
+          "surface": "tänne",
+          "lemma": "tämä",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "tässä",
+          "lemma": "tämä",
+          "pos": "DET",
+          "count": 1
+        },
+        {
+          "surface": "tämä",
           "lemma": "tämä",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "tämähän",
           "lemma": "tämähän",
           "pos": "PRON",
           "count": 1
         },
         {
+          "surface": "täsmälleen",
           "lemma": "täsmälleen",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "täyteen",
           "lemma": "täysi",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "urheilullisia",
           "lemma": "urheilullinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vaativat",
           "lemma": "vaativa",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vai",
           "lemma": "vai",
           "pos": "CCONJ",
           "count": 1
         },
         {
+          "surface": "vaikka",
           "lemma": "vaikka",
           "pos": "CCONJ",
           "count": 1
         },
         {
+          "surface": "vaikkapa",
           "lemma": "vaikkapa",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "vakaiset",
           "lemma": "vakainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vanha",
           "lemma": "vanha",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vanhanaikaista",
           "lemma": "vanhanaikainen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vapaamielisyyttä",
           "lemma": "vapaamielisyys",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "varas",
           "lemma": "varas",
           "pos": "NOUN",
-          "count": 2
+          "count": 1
         },
         {
+          "surface": "varkaita",
+          "lemma": "varas",
+          "pos": "NOUN",
+          "count": 1
+        },
+        {
+          "surface": "varkauksista",
           "lemma": "varkaus",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "varsien",
           "lemma": "varsi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vasta",
           "lemma": "vasta",
           "pos": "ADV",
           "count": 1
         },
         {
+          "surface": "verotusretkillään",
           "lemma": "verotusretki",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vielä",
           "lemma": "vielä",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "viikatettaan",
           "lemma": "viikate",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vikaa",
           "lemma": "vika",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "virnistelymäisiksi",
           "lemma": "virnistelymäisiksi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vuoden",
           "lemma": "vuosi",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "vähin",
           "lemma": "vähä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "vähän",
           "lemma": "vähän",
           "pos": "ADV",
           "count": 2
         },
         {
+          "surface": "väitettiin",
           "lemma": "väittää",
           "pos": "VERB",
-          "count": 3
+          "count": 2
         },
         {
+          "surface": "väitti",
+          "lemma": "väittää",
+          "pos": "VERB",
+          "count": 1
+        },
+        {
+          "surface": "välit",
           "lemma": "väli",
           "pos": "NOUN",
           "count": 2
         },
         {
+          "surface": "väännellä",
           "lemma": "väännellä",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "väärät",
           "lemma": "väärä",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "yhteyden",
           "lemma": "yhteys",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "yhtä",
           "lemma": "yksi",
           "pos": "NUM",
-          "count": 4
+          "count": 3
         },
         {
+          "surface": "yksin",
+          "lemma": "yksi",
+          "pos": "NUM",
+          "count": 1
+        },
+        {
+          "surface": "ylen",
           "lemma": "ylen",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "ylettyi",
           "lemma": "ylettyi",
           "pos": "VERB",
           "count": 1
         },
         {
+          "surface": "yli",
           "lemma": "yli",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "ympärillä",
           "lemma": "ympäri",
           "pos": "PREP",
           "count": 1
         },
         {
+          "surface": "ympäristön",
           "lemma": "ympäristö",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "öinä",
           "lemma": "yö",
           "pos": "NOUN",
           "count": 1
         },
         {
+          "surface": "yöllisillä",
           "lemma": "yöllinen",
           "pos": "ADJ",
           "count": 1
         },
         {
+          "surface": "öisin",
           "lemma": "öinen",
           "pos": "ADJ",
           "count": 1

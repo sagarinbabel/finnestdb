@@ -216,10 +216,18 @@ type DeckTokenInput struct {
 	POS   string
 }
 
+type SurfaceKey struct {
+	Surface string
+	Lemma   string
+	POS     string
+}
+
 type KnownLemma struct {
-	Lemma string `json:"lemma"`
-	POS   string `json:"pos"`
-	Lang  string `json:"lang"`
+	Lemma   string `json:"lemma"`
+	POS     string `json:"pos"`
+	Lang    string `json:"lang"`
+	Surface string `json:"surface,omitempty"` // Empty for legacy rows with no surviving form.
+	Pending bool   `json:"pending,omitempty"` // The learner has not confirmed a sense.
 }
 
 type LemmaState struct {
@@ -604,20 +612,7 @@ func (d *DB) initSchema() error {
 		FOREIGN KEY(card_id) REFERENCES cards(id)
 	);
 
-	CREATE TABLE IF NOT EXISTS user_known_lemmas (
-		user_id INTEGER NOT NULL,
-		lang TEXT NOT NULL DEFAULT '',
-		lemma TEXT NOT NULL,
-		pos TEXT NOT NULL,
-		-- Where the entry came from: 'manual' (textbox / file / inspect /
-		-- review marking) or 'anki' (Anki sync). Lets the Anki sync flow
-		-- scope its diff to only anki-source rows so words a user marked
-		-- through any other path stay protected.
-		source TEXT NOT NULL DEFAULT 'manual'
-			CHECK (source IN ('manual', 'anki')),
-		PRIMARY KEY(user_id, lang, lemma, pos),
-		FOREIGN KEY(user_id) REFERENCES users(id)
-	);
+	` + knownTableDDL + `
 
 	CREATE TABLE IF NOT EXISTS user_ignored_lemmas (
 		user_id INTEGER NOT NULL,
@@ -938,6 +933,9 @@ func (d *DB) initSchema() error {
 		return err
 	}
 	if err := EnsureOccurrenceSurfaceColumn(d.db); err != nil {
+		return err
+	}
+	if err := d.ensureKnownSurfaces(); err != nil {
 		return err
 	}
 	if err := EnsureDeckParseSessionColumn(d.db); err != nil {
@@ -2097,13 +2095,6 @@ func userDeckStatsQuery() string {
 		SELECT 1 FROM user_deck_subscriptions s
 		 WHERE s.user_id = ?1 AND s.deck_id = d.id
 	)`
-	onList := func(table, word, lang string) string {
-		return `EXISTS (
-			SELECT 1 FROM ` + table + ` u
-			 WHERE u.user_id = ?1 AND u.lang = ` + lang + `
-			   AND u.lemma = ` + word + `.lemma AND u.pos = ` + word + `.pos
-		)`
-	}
 	// Phase 1c: quarantined occurrences drop out of every learner-facing count.
 	shownIn := func(lang string) string {
 		return `NOT ` + suppressedOccurrencePredicate("o", lang)
@@ -2117,47 +2108,35 @@ func userDeckStatsQuery() string {
 	        AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)
 	        AND (cs.next_due IS NULL OR cs.next_due <= CURRENT_TIMESTAMP)
 	 ),
-	 -- Each word once: known, else ignored, else due. Known and ignored
-	 -- words are covered; a word that is either is never due.
+	 -- Probe the occurrence index once per listed sense, even when some
+	 -- of its forms are known and others are due.
 	 listed AS MATERIALIZED (
-	     SELECT lang, lemma, pos, 1 AS known, 1 AS covered
-	       FROM user_known_lemmas WHERE user_id = ?1
-	     UNION ALL
-	     SELECT lang, lemma, pos, 0, 1
-	       FROM user_ignored_lemmas i
-	      WHERE user_id = ?1 AND NOT ` + onList("user_known_lemmas", "i", "i.lang") + `
-	     UNION ALL
-	     -- Sorted so that looking them up walks the occurrence index forward.
-	     SELECT * FROM (
-	         SELECT DISTINCT lang, lemma, pos, 0, 0
-	           FROM due_cards due
-	          WHERE NOT ` + onList("user_known_lemmas", "due", "due.lang") + `
-	            AND NOT ` + onList("user_ignored_lemmas", "due", "due.lang") + `
-	          ORDER BY lang, lemma, pos)
+	     SELECT lang, lemma, pos FROM user_known_lemmas WHERE user_id = ?1 AND pending = 0
+	     UNION SELECT lang, lemma, pos FROM user_ignored_lemmas WHERE user_id = ?1
+	     UNION SELECT lang, lemma, pos FROM due_cards
 	 ),
 	 ` + shownDecksCTE(subscribed+" AS subscribed, "+longDeckExpr+" AS long_deck", "d.user_id = ?1 OR "+subscribed) + `,
 	 ` + deckListedWords + `,
-	 -- n: rows of a covered word in the deck, or 1 for a word with a due card
-	 -- for one of the surfaces it has in the deck.
+	 -- Keep summary counts in distinct senses. All visible forms must
+	 -- be known to claim the whole word; any uncovered form can be due.
 	 hits AS MATERIALIZED (
-	     SELECT w.deck_id, w.known, w.covered,
-	            CASE WHEN w.covered THEN (
-	                SELECT COUNT(*) FROM occurrence o
-	                 WHERE o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
-	                   AND ` + shownIn("w.deck_lang") + `
-	            ) ELSE EXISTS (
-	                SELECT 1 FROM occurrence o
-	                 WHERE o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
-	                   AND (w.lang, w.lemma, w.pos, ` + occurrenceSurfaceNormExpr("o") + `)
-	                       IN (SELECT lang, lemma, pos, surface_norm FROM due_cards)
-	                   AND ` + shownIn("w.deck_lang") + `
-	            ) END AS n
+	     SELECT w.deck_id, MIN(uk.lemma IS NOT NULL) AS known,
+	            MAX(uk.lemma IS NULL AND ui.lemma IS NULL AND
+	                (w.lang, w.lemma, w.pos, ` + occurrenceSurfaceNormExpr("o") + `)
+	                IN (SELECT lang, lemma, pos, surface_norm FROM due_cards)) AS due,
+	            SUM(uk.lemma IS NOT NULL OR ui.lemma IS NOT NULL) AS covered
 	       FROM deck_listed_words w
+	      CROSS JOIN occurrence o ON o.deck_id = w.deck_id AND o.lemma = w.lemma AND o.pos = w.pos
+	       LEFT JOIN user_known_lemmas uk ON uk.user_id = ?1 AND uk.lang = w.lang AND uk.pending = 0
+	            AND uk.lemma = w.lemma AND uk.pos = w.pos AND uk.surface_norm = ` + occurrenceSurfaceNormExpr("o") + `
+	       LEFT JOIN user_ignored_lemmas ui ON ui.user_id = ?1 AND ui.lang = w.lang
+	            AND ui.lemma = w.lemma AND ui.pos = w.pos
+	      WHERE ` + shownIn("w.deck_lang") + `
+	      GROUP BY w.deck_id, w.lemma, w.pos
 	 ),
 	 tally AS MATERIALIZED (
-	     SELECT deck_id, SUM(known) AS known, SUM(NOT covered) AS due,
-	            SUM(CASE WHEN covered THEN n ELSE 0 END) AS covered
-	       FROM hits WHERE n > 0 GROUP BY deck_id
+	     SELECT deck_id, SUM(known) AS known, SUM(due) AS due, SUM(covered) AS covered
+	       FROM hits GROUP BY deck_id
 	 )
 	 SELECT m.id, m.user_id, m.title, m.lang, m.is_public, m.created_at, m.subscribed,
 	        ` + visibleWordCount + ` AS unique_count,
@@ -2173,8 +2152,11 @@ func userDeckStatsQuery() string {
 	            SELECT COUNT(*) FROM (
 	                SELECT DISTINCT o.sentence_id, o.token_ix FROM occurrence o
 	                 WHERE o.deck_id = m.id AND ` + shownIn("m.lang") + `
-	                   AND (` + onList("user_known_lemmas", "o", "m.lang") + `
-	                        OR ` + onList("user_ignored_lemmas", "o", "m.lang") + `))
+	                   AND (EXISTS (SELECT 1 FROM user_known_lemmas uk
+	                           WHERE uk.user_id = ?1 AND uk.lang = m.lang AND uk.pending = 0
+	                             AND uk.lemma = o.lemma AND uk.pos = o.pos AND uk.surface_norm = ` + occurrenceSurfaceNormExpr("o") + `)
+	                        OR EXISTS (SELECT 1 FROM user_ignored_lemmas ui
+	                           WHERE ui.user_id = ?1 AND ui.lang = m.lang AND ui.lemma = o.lemma AND ui.pos = o.pos)))
 	        ) END AS covered_token_count
 	   FROM shown m
 	   LEFT JOIN tally t ON t.deck_id = m.id
@@ -2251,15 +2233,15 @@ func (d *DB) CountUserDecksByLang(userID int64) (map[string]int, error) {
 
 // DeckComprehension computes token-weighted coverage for a deck the user can
 // access (owner, public, or subscribed): the share of content-token positions
-// covered by the user's known lemmas, plus the top-N uncovered (lemma, pos)
+// covered by the user's known forms, plus the top-N uncovered (lemma, pos)
 // pairs ranked by how many token positions learning each would unlock.
 //
 // Token identity is (sentence_id, token_ix): multi-lemma homonym expansion
 // stores one occurrence row per candidate, and a position counts as covered
 // when ANY of its candidates is known. Ignored lemmas count as covered -
 // "ignore" means "don't make me study this" (typically proper names), and
-// coverage is a reading-comprehension proxy, not a study queue. Coverage is
-// lemma-level; form-level display is a possible later toggle.
+// coverage is a reading-comprehension proxy, not a study queue. Known coverage
+// requires the form and sense at that position.
 //
 // Returns sql.ErrNoRows when the deck does not exist or the user cannot see
 // it, matching GetDeckDetails.
@@ -2290,6 +2272,7 @@ func (d *DB) DeckComprehension(userID, deckID int64, topN int) (*DeckComprehensi
 		  LEFT JOIN user_known_lemmas uk
 		         ON uk.user_id = ?1 AND uk.lang = ?2
 		        AND uk.lemma = o.lemma AND uk.pos = o.pos
+		        AND uk.pending = 0 AND uk.surface_norm = ` + occurrenceSurfaceNormExpr("o") + `
 		  LEFT JOIN user_ignored_lemmas ui
 		         ON ui.user_id = ?1 AND ui.lang = ?2
 		        AND ui.lemma = o.lemma AND ui.pos = o.pos
@@ -2413,15 +2396,15 @@ func ensureCard(q sqlReadWriter, userID int64, lang, surface, lemma, pos string)
 	return cardID, nil
 }
 
-func isKnownOrIgnored(q sqlReadWriter, userID int64, lang, lemma, pos string) (bool, error) {
+func isKnownOrIgnored(q sqlReadWriter, userID int64, lang, surfaceNorm, lemma, pos string) (bool, error) {
 	var count int
 	err := q.QueryRow(
 		`SELECT COUNT(*) FROM (
-			SELECT 1 FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?
+			SELECT 1 FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ? AND surface_norm = ? AND pending = 0
 			UNION ALL
 			SELECT 1 FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?
 		)`,
-		userID, lang, lemma, pos,
+		userID, lang, lemma, pos, surfaceNorm,
 		userID, lang, lemma, pos,
 	).Scan(&count)
 	return count > 0, err
@@ -2458,8 +2441,8 @@ func (d *DB) saveDeck(userID int64, title, lang string, isPublic bool, sentences
 	// One review card per distinct (surface_norm, lemma, pos): surface-form-in-
 	// context is the alpha card identity, so the same lemma appearing under two
 	// inflections in this deck seeds two cards. Tokens with no surface fall back
-	// to the lemma so the card keeps a stable axis. known/ignored are still
-	// checked at (lemma, pos) sense scope.
+	// to the lemma so the card keeps a stable axis. Ignored senses apply
+	// to all forms, known senses only to that surface.
 	type cardKey struct {
 		surface string
 		lemma   string
@@ -2481,7 +2464,7 @@ func (d *DB) saveDeck(userID int64, title, lang string, isPublic bool, sentences
 	}
 
 	for key := range cardKeys {
-		knownOrIgnored, err := isKnownOrIgnored(tx, userID, lang, key.lemma, key.pos)
+		knownOrIgnored, err := isKnownOrIgnored(tx, userID, lang, key.surface, key.lemma, key.pos)
 		if err != nil {
 			return 0, err
 		}
@@ -2654,8 +2637,8 @@ func occurrenceSurfaceNormExpr(occAlias string) string {
 }
 
 // SubscribeUserToPublicDeck records that the user has added an official deck
-// to their studying list and seeds cards for each unique (lemma, pos) in the
-// deck, skipping lemmas the user has already marked known or ignored. Idempotent.
+// to their studying list and seeds cards for each unique surface and
+// sense in the deck, skipping known forms and ignored senses. Idempotent.
 // Returns sql.ErrNoRows if the deck does not exist or is not public.
 func (d *DB) SubscribeUserToPublicDeck(userID, deckID int64) error {
 	tx, err := d.db.Begin()
@@ -2700,9 +2683,7 @@ func (d *DB) SubscribeUserToPublicDeck(userID, deckID int64) error {
 	//    one card per surface - surface-in-context is the alpha card identity.
 	//    Occurrences with an empty normalized surface fall
 	//    back to the lemma so the card still has a stable axis. The unique index
-	//    on cards keeps this idempotent for users who re-subscribe. known/ignored
-	//    are still checked at (lemma, pos) sense scope - knowing a lemma
-	//    suppresses all of its surface cards.
+	//    on cards keeps this idempotent for users who re-subscribe.
 	if _, err := tx.Exec(
 		`INSERT OR IGNORE INTO cards (user_id, lang, surface_norm, lemma, pos, mwe_id)
 		 SELECT DISTINCT ?, ?,
@@ -2716,6 +2697,7 @@ func (d *DB) SubscribeUserToPublicDeck(userID, deckID int64) error {
 		        SELECT 1 FROM user_known_lemmas uk
 		         WHERE uk.user_id = ? AND uk.lang = ?
 		           AND uk.lemma   = o.lemma AND uk.pos = o.pos
+		           AND uk.pending = 0 AND uk.surface_norm = `+occurrenceSurfaceNormExpr("o")+`
 		    )
 		    AND NOT EXISTS (
 		        SELECT 1 FROM user_ignored_lemmas ui
@@ -2990,6 +2972,7 @@ func (d *DB) GetDeckDetails(userID, deckID int64) (*DeckDetails, error) {
 		             WHERE o2.deck_id = o.deck_id
 		               AND o2.lemma   = o.lemma
 		               AND o2.pos     = o.pos
+		               AND `+occurrenceSurfaceNormExpr("o2")+` = `+occurrenceSurfaceNormExpr("o")+`
 		               AND NOT `+suppressedOccurrencePredicate("o2", "?1")+`
 		             ORDER BY o2.sentence_id, o2.token_ix
 		             LIMIT 1
@@ -3001,8 +2984,8 @@ func (d *DB) GetDeckDetails(userID, deckID int64) (*DeckDetails, error) {
 		         AND l.lang  = ?1
 		  WHERE o.deck_id = ?2
 		    AND NOT `+suppressedOccurrencePredicate("o", "?1")+`
-		  GROUP BY o.lemma, o.pos, l.gloss
-		  ORDER BY cnt DESC, o.lemma`,
+		  GROUP BY o.lemma, o.pos, l.gloss, `+occurrenceSurfaceNormExpr("o")+`
+		  ORDER BY cnt DESC, o.lemma, o.pos, `+occurrenceSurfaceNormExpr("o"),
 		details.Lang, deckID,
 	)
 	if err != nil {
@@ -3108,400 +3091,6 @@ const (
 // explicit empty list (clear-vocabulary) is still allowed.
 var ErrKnownWordsReplaceNoResolvedWords = errors.New("no submitted words could be resolved; refusing to replace known words")
 
-// ImportKnownWords is additive: new rows are inserted with the given source. A
-// manual import that collides with an existing Anki row upgrades that row to
-// source='manual', so a later Anki-scoped sync cannot delete a word the user
-// explicitly confirmed. An Anki import never claims an existing manual row.
-// source defaults to "manual" if empty.
-func (d *DB) ImportKnownWords(userID int64, lang string, words []string, source string) ([]KnownLemma, []string, error) {
-	if source == "" {
-		source = SourceManual
-	}
-	if !IsValidKnownWordSource(source) {
-		return nil, nil, fmt.Errorf("%w: known-word source %q", ErrInvalidState, source)
-	}
-	normalized := make([]string, 0, len(words))
-	seen := make(map[string]struct{}, len(words))
-	for _, word := range words {
-		trimmed := strings.TrimSpace(strings.ToLower(word))
-		if trimmed == "" {
-			continue
-		}
-		if _, ok := seen[trimmed]; ok {
-			continue
-		}
-		seen[trimmed] = struct{}{}
-		normalized = append(normalized, trimmed)
-	}
-
-	// Resolve before opening the transaction: BatchLookupForms is a read
-	// against the dictionary side of the store and holding the SQLite write
-	// lock across it would block every other writer. Mirrors ReplaceKnownWords.
-	resolutions := d.BatchLookupForms(normalized, lang, ParserCustom)
-	imported := make([]KnownLemma, 0, len(resolutions))
-	unresolved := make([]string, 0)
-	importedSeen := make(map[string]struct{}, len(resolutions))
-
-	// One transaction for the whole import. Previously each word was its own
-	// d.db.Exec, so an error partway through left the list half-imported -
-	// exactly the half-applied state ReplaceKnownWords documents a transaction
-	// to avoid. It also matters now that each word is two statements (insert
-	// known, clear ignored) that must not be observable apart.
-	tx, err := d.db.Begin()
-	if err != nil {
-		return nil, nil, err
-	}
-	defer tx.Rollback()
-
-	for _, word := range normalized {
-		resolution, ok := resolutions[word]
-		if !ok || resolution.Lemma == "" || resolution.POS == "" {
-			unresolved = append(unresolved, word)
-			continue
-		}
-		// Marking a lemma known must clear any "ignored" row for it: the two
-		// tables encode one tri-state (unknown / known / ignored) and a lemma
-		// in both is a contradiction. The four Mark*Known/Mark*Ignored methods
-		// have always deleted from the opposite table; this importer and
-		// ReplaceKnownWords did not, so ignoring a word and then importing a
-		// list (textbox, file, or Anki sync) containing any of its forms left
-		// rows in both. BatchLemmaStates evaluates `case known:` first, so the
-		// UI showed it as known while GetNextReviewCard's ignored-NOT EXISTS
-		// still excluded it from review - with no affordance to notice or fix.
-		if err := upsertKnownClearingIgnored(tx, userID, lang, resolution.Lemma, resolution.POS, source); err != nil {
-			return nil, nil, err
-		}
-		key := resolution.Lemma + "\x00" + resolution.POS
-		if _, ok := importedSeen[key]; ok {
-			continue
-		}
-		importedSeen[key] = struct{}{}
-		imported = append(imported, KnownLemma{
-			Lemma: resolution.Lemma,
-			POS:   resolution.POS,
-			Lang:  lang,
-		})
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, nil, err
-	}
-	return imported, unresolved, nil
-}
-
-// upsertKnownClearingIgnored marks (lemma, pos) known for the user and removes
-// any ignored row for the same key, keeping the known/ignored tri-state
-// mutually exclusive.
-//
-// The source precedence rule is preserved exactly: a manual import upgrades an
-// existing anki row, while an anki import never claims an existing manual row
-// (that is what `WHERE excluded.source = 'manual'` on the upsert does).
-func upsertKnownClearingIgnored(q sqlReadWriter, userID int64, lang, lemma, pos, source string) error {
-	if _, err := q.Exec(
-		`INSERT INTO user_known_lemmas (user_id, lang, lemma, pos, source) VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(user_id, lang, lemma, pos) DO UPDATE SET source = excluded.source
-		 WHERE excluded.source = 'manual'`,
-		userID, lang, lemma, pos, source,
-	); err != nil {
-		return err
-	}
-	_, err := q.Exec(
-		`DELETE FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-		userID, lang, lemma, pos,
-	)
-	return err
-}
-
-// ReplaceKnownWords makes the user's known-words for one language exactly
-// match the set produced by resolving `words`. Used by the Anki "sync"
-// flow when the user opts into replace mode: vocabulary that no longer
-// appears in their Anki deck is removed, and new entries are added.
-//
-// `scope` controls which rows the diff is allowed to remove:
-//   - "all": every row in the user/lang scope is in play. A row not in the
-//     new target set is deleted regardless of its source.
-//   - "anki" (default): only rows with source='anki' can be deleted. Rows
-//     the user marked manually (textbox, file, inspect/review) survive
-//     the sync.
-//
-// New rows are always inserted with source='anki' since they came from a
-// sync. INSERT OR IGNORE means an existing row keeps its current source -
-// a word that's both in Anki and was previously marked manually stays
-// manual and is therefore preserved by the next "anki" scope sync.
-//
-// The diff happens inside a single transaction so the user never observes a
-// half-applied state, and we never DELETE rows we're about to re-INSERT.
-//
-// Returns:
-//   - added:      lemma+POS pairs newly inserted this call (rows that
-//     actually changed; pre-existing rows aren't counted)
-//   - removed:    lemma+POS pairs deleted this call
-//   - unresolved: surface forms the parser couldn't resolve (untouched)
-func (d *DB) ReplaceKnownWords(userID int64, lang string, words []string, scope string) ([]KnownLemma, []KnownLemma, []string, error) {
-	if scope == "" {
-		scope = SourceAnki
-	}
-	if scope != "all" && scope != SourceAnki {
-		return nil, nil, nil, fmt.Errorf("invalid scope %q", scope)
-	}
-	// Normalise + dedupe input. Mirrors ImportKnownWords so callers can rely
-	// on the same parsing rules.
-	normalized := make([]string, 0, len(words))
-	seen := make(map[string]struct{}, len(words))
-	for _, word := range words {
-		trimmed := strings.TrimSpace(strings.ToLower(word))
-		if trimmed == "" {
-			continue
-		}
-		if _, ok := seen[trimmed]; ok {
-			continue
-		}
-		seen[trimmed] = struct{}{}
-		normalized = append(normalized, trimmed)
-	}
-
-	// Resolve outside the transaction - BatchLookupForms is read-only against
-	// the dictionary side of the store and we want to hold the write lock for
-	// as little time as possible.
-	resolutions := d.BatchLookupForms(normalized, lang, "custom")
-
-	type key struct{ lemma, pos string }
-	target := make(map[key]struct{}, len(resolutions))
-	unresolved := make([]string, 0)
-	for _, word := range normalized {
-		res, ok := resolutions[word]
-		if !ok || res.Lemma == "" || res.POS == "" {
-			unresolved = append(unresolved, word)
-			continue
-		}
-		target[key{res.Lemma, res.POS}] = struct{}{}
-	}
-	// Guard against a destructive wipe: if the caller submitted words but none
-	// resolved, the diff below would delete every current row. Refuse before
-	// opening the write transaction. An explicit empty list still clears.
-	if len(words) > 0 && len(target) == 0 {
-		return nil, nil, unresolved, ErrKnownWordsReplaceNoResolvedWords
-	}
-
-	tx, err := d.db.Begin()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	// Current state for the user+lang, narrowed by scope. With scope='anki'
-	// we only see rows that came from a prior Anki import, so the diff can
-	// only ever delete those. Rows the user added through other paths
-	// (textbox, file, inspect/review) are invisible to the diff and survive.
-	currentQuery := `SELECT lemma, pos FROM user_known_lemmas WHERE user_id = ? AND lang = ?`
-	args := []any{userID, lang}
-	if scope == SourceAnki {
-		currentQuery += ` AND source = ?`
-		args = append(args, SourceAnki)
-	}
-	rows, err := tx.Query(currentQuery, args...)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	current := make(map[key]struct{})
-	for rows.Next() {
-		var k key
-		if err := rows.Scan(&k.lemma, &k.pos); err != nil {
-			_ = rows.Close()
-			return nil, nil, nil, err
-		}
-		current[k] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, nil, nil, err
-	}
-	_ = rows.Close()
-
-	// Diff.
-	removed := make([]KnownLemma, 0)
-	for k := range current {
-		if _, keep := target[k]; keep {
-			continue
-		}
-		deleteQuery := `DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`
-		deleteArgs := []any{userID, lang, k.lemma, k.pos}
-		if scope == SourceAnki {
-			deleteQuery += ` AND source = ?`
-			deleteArgs = append(deleteArgs, SourceAnki)
-		}
-		if _, err := tx.Exec(deleteQuery, deleteArgs...); err != nil {
-			return nil, nil, nil, err
-		}
-		removed = append(removed, KnownLemma{Lemma: k.lemma, POS: k.pos, Lang: lang})
-	}
-	added := make([]KnownLemma, 0)
-	for k := range target {
-		if _, exists := current[k]; exists {
-			continue
-		}
-		// INSERT OR IGNORE: if a row already exists with source='manual' (so
-		// it wasn't in `current` because we filtered to anki-source), we
-		// leave it alone - the user marked this word through another path
-		// and we don't want to "claim" it for Anki. RowsAffected lets us
-		// distinguish real inserts from ignored conflicts so `added`
-		// reflects what actually changed.
-		res, err := tx.Exec(
-			`INSERT OR IGNORE INTO user_known_lemmas (user_id, lang, lemma, pos, source) VALUES (?, ?, ?, ?, ?)`,
-			userID, lang, k.lemma, k.pos, SourceAnki,
-		)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		n, _ := res.RowsAffected()
-		if n > 0 {
-			added = append(added, KnownLemma{Lemma: k.lemma, POS: k.pos, Lang: lang})
-		}
-		// Keep the known/ignored tri-state mutually exclusive. See
-		// upsertKnownClearingIgnored: a word the user had ignored and that now
-		// arrives from an Anki sync must leave the ignored list, or it ends up
-		// in both tables and shows as "known" while staying out of review.
-		//
-		// Unconditional, not gated on n > 0: a row that already existed as
-		// known (so INSERT OR IGNORE was a no-op) may still have a stale
-		// ignored row beside it from before this fix.
-		if _, err := tx.Exec(
-			`DELETE FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-			userID, lang, k.lemma, k.pos,
-		); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, nil, nil, err
-	}
-	return added, removed, unresolved, nil
-}
-
-func (d *DB) ListKnownWords(userID int64, lang string) ([]KnownLemma, error) {
-	rows, err := d.db.Query(
-		`SELECT lemma, pos, lang
-		 FROM user_known_lemmas
-		 WHERE user_id = ? AND lang = ?
-		 ORDER BY lemma ASC, pos ASC`,
-		userID, lang,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var lemmas []KnownLemma
-	for rows.Next() {
-		var lemma KnownLemma
-		if err := rows.Scan(&lemma.Lemma, &lemma.POS, &lemma.Lang); err != nil {
-			return nil, err
-		}
-		lemmas = append(lemmas, lemma)
-	}
-	return lemmas, rows.Err()
-}
-
-func (d *DB) DeleteKnownWord(userID int64, lang, lemma, pos string) error {
-	_, err := d.db.Exec(
-		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-		userID, lang, lemma, pos,
-	)
-	return err
-}
-
-// DeleteAllKnownWords clears every known-word row for one (user, lang). Used
-// by the vocab page's "Delete all vocabulary" action; the per-language scope
-// keeps a user studying both FI and ET from accidentally wiping the other
-// language. Returns the number of rows removed.
-func (d *DB) DeleteAllKnownWords(userID int64, lang string) (int64, error) {
-	res, err := d.db.Exec(
-		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ?`,
-		userID, lang,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-func (d *DB) BatchLemmaStates(userID int64, lang string, lemmas []LemmaKey) (map[LemmaKey]string, error) {
-	result := make(map[LemmaKey]string, len(lemmas))
-	if len(lemmas) == 0 {
-		return result, nil
-	}
-
-	seen := make(map[LemmaKey]struct{}, len(lemmas))
-	unique := make([]LemmaKey, 0, len(lemmas))
-	for _, lemma := range lemmas {
-		if lemma.Lemma == "" || lemma.POS == "" {
-			continue
-		}
-		if _, ok := seen[lemma]; ok {
-			continue
-		}
-		seen[lemma] = struct{}{}
-		unique = append(unique, lemma)
-	}
-	if len(unique) == 0 {
-		return result, nil
-	}
-
-	stmt, err := d.db.Prepare(`
-		SELECT
-			EXISTS(SELECT 1 FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?),
-			EXISTS(SELECT 1 FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?)
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer stmt.Close()
-
-	for _, lemma := range unique {
-		var known, ignored bool
-		if err := stmt.QueryRow(
-			userID, lang, lemma.Lemma, lemma.POS,
-			userID, lang, lemma.Lemma, lemma.POS,
-		).Scan(&known, &ignored); err != nil {
-			return nil, err
-		}
-		switch {
-		case known:
-			result[lemma] = "known"
-		case ignored:
-			result[lemma] = "ignored"
-		}
-	}
-
-	return result, nil
-}
-
-func (d *DB) MarkLemmaKnown(userID int64, lang, lemma, pos string) error {
-	tx, err := d.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.Exec(
-		`INSERT INTO user_known_lemmas (user_id, lang, lemma, pos, source) VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(user_id, lang, lemma, pos) DO UPDATE SET source = excluded.source`,
-		userID, lang, lemma, pos, SourceManual,
-	); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(
-		`DELETE FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-		userID, lang, lemma, pos,
-	); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 func (d *DB) MarkLemmaIgnored(userID int64, lang, lemma, pos string) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -3516,7 +3105,7 @@ func (d *DB) MarkLemmaIgnored(userID int64, lang, lemma, pos string) error {
 		return err
 	}
 	if _, err := tx.Exec(
-		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
+		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ? AND pending = 0`,
 		userID, lang, lemma, pos,
 	); err != nil {
 		return err
@@ -3529,7 +3118,7 @@ func (d *DB) MarkLemmaIgnored(userID int64, lang, lemma, pos string) error {
 // order, so the search starts from decks and probes idx_occurrence_deck_lemma_pos
 // once per deck. With a plain JOIN it scans every user's occurrences instead,
 // inside ClearLemmaState's write transaction.
-const clearLemmaStateSurfacesSQL = `SELECT DISTINCT normalize_surface(o.surface)
+var clearLemmaStateSurfacesSQL = `SELECT DISTINCT ` + occurrenceSurfaceNormExpr("o") + `
 		   FROM decks d
 		  CROSS JOIN occurrence o ON o.deck_id = d.id
 		  WHERE (d.user_id = ?
@@ -3538,73 +3127,10 @@ const clearLemmaStateSurfacesSQL = `SELECT DISTINCT normalize_surface(o.surface)
 		    AND d.lang = ?
 		    AND o.lemma = ?
 		    AND o.pos = ?
-		    AND o.surface <> ''
-		  ORDER BY normalize_surface(o.surface) ASC`
-
-// ClearLemmaState removes the given (lemma, pos) from both the known and
-// ignored lists for a user, returning the lemma to the neutral / unknown
-// state. If a deck containing this lemma was created while the lemma was
-// known/ignored, CreateDeckWithSentences would have skipped seeding card
-// rows - so we re-seed one surface-form card per distinct surface the lemma
-// appears under in the user's own or subscribed decks, so every surface form
-// is reachable from the review queue once the user has marked it unknown
-// again. When the lemma has no recorded occurrence surface, a single card
-// keyed on the lemma is seeded as a fallback.
-func (d *DB) ClearLemmaState(userID int64, lang, lemma, pos string) error {
-	tx, err := d.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.Exec(
-		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-		userID, lang, lemma, pos,
-	); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(
-		`DELETE FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-		userID, lang, lemma, pos,
-	); err != nil {
-		return err
-	}
-
-	// Collect distinct surfaces this (lemma, pos) appears under in decks the
-	// user can study. Deterministic order for reproducibility.
-	rows, err := tx.Query(
-		clearLemmaStateSurfacesSQL,
-		userID, userID, lang, lemma, pos,
-	)
-	if err != nil {
-		return err
-	}
-	var surfaces []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			rows.Close()
-			return err
-		}
-		surfaces = append(surfaces, s)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if len(surfaces) == 0 {
-		surfaces = []string{""} // ensureCard falls back to the lemma
-	}
-	for _, s := range surfaces {
-		if _, err := ensureCard(tx, userID, lang, s, lemma, pos); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
+		  ORDER BY 1 ASC`
 
 func (d *DB) IsKnownOrIgnored(userID int64, lang, lemma, pos string) (bool, error) {
-	return isKnownOrIgnored(d.db, userID, lang, lemma, pos)
+	return isKnownOrIgnored(d.db, userID, lang, NormalizeCardSurface(lemma), lemma, pos)
 }
 
 // EnsureCard upserts a surface-form review card. surface is the surface form
@@ -3626,19 +3152,19 @@ func (d *DB) CountCards(userID int64, lang string) (int, error) {
 func (d *DB) CountKnownLemmas(userID int64) (int, error) {
 	var count int
 	err := d.db.QueryRow(
-		`SELECT COUNT(*) FROM user_known_lemmas WHERE user_id = ?`,
+		`SELECT COUNT(*) FROM user_known_lemmas WHERE user_id = ? AND pending = 0`,
 		userID,
 	).Scan(&count)
 	return count, err
 }
 
-// CountKnownLemmasByLang returns per-language counts of the user's known
-// lemmas. Languages with zero known words are not included; callers should
+// CountKnownLemmasByLang returns per-language counts of confirmed forms and
+// senses. Languages with zero known words are not included; callers should
 // treat a missing key as zero. Used by the Languages page to surface a
 // "vocab stat" next to each language alongside the deck count.
 func (d *DB) CountKnownLemmasByLang(userID int64) (map[string]int, error) {
 	rows, err := d.db.Query(
-		`SELECT lang, COUNT(*) FROM user_known_lemmas WHERE user_id = ? GROUP BY lang`,
+		`SELECT lang, COUNT(*) FROM user_known_lemmas WHERE user_id = ? AND pending = 0 GROUP BY lang`,
 		userID,
 	)
 	if err != nil {
@@ -3682,6 +3208,7 @@ func (d *DB) CountReviewCards(userID int64) (due, inReview int, err error) {
 		    AND NOT EXISTS (
 		        SELECT 1 FROM user_known_lemmas uk
 		         WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos
+		           AND uk.pending = 0 AND uk.surface_norm = c.surface_norm
 		    )
 		    AND NOT EXISTS (
 		        SELECT 1 FROM user_ignored_lemmas ui
@@ -3711,6 +3238,7 @@ func (d *DB) CountNewCards(userID int64) (int, error) {
 		    AND NOT EXISTS (
 		        SELECT 1 FROM user_known_lemmas uk
 		         WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos
+		           AND uk.pending = 0 AND uk.surface_norm = c.surface_norm
 		    )
 		    AND NOT EXISTS (
 		        SELECT 1 FROM user_ignored_lemmas ui
@@ -3804,6 +3332,7 @@ func (d *DB) nextReviewCard(userID int64, deckID *int64, lang string, answeredID
 	             AND NOT EXISTS (
 	                 SELECT 1 FROM user_known_lemmas uk
 	                  WHERE uk.user_id = c.user_id AND uk.lang = c.lang AND uk.lemma = c.lemma AND uk.pos = c.pos
+	                    AND uk.pending = 0 AND uk.surface_norm = c.surface_norm
 	             )
 	             AND NOT EXISTS (
 	                 SELECT 1 FROM user_ignored_lemmas ui
@@ -4160,17 +3689,7 @@ func (d *DB) MarkCardKnown(userID, cardID int64) error {
 	if card == nil {
 		return sql.ErrNoRows
 	}
-	if _, err := tx.Exec(
-		`INSERT INTO user_known_lemmas (user_id, lang, lemma, pos, source) VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(user_id, lang, lemma, pos) DO UPDATE SET source = excluded.source`,
-		userID, card.Lang, card.Lemma, card.POS, SourceManual,
-	); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(
-		`DELETE FROM user_ignored_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
-		userID, card.Lang, card.Lemma, card.POS,
-	); err != nil {
+	if err := confirmKnown(tx, userID, KnownLemma{Lang: card.Lang, Surface: card.Surface, Lemma: card.Lemma, POS: card.POS}, SourceManual); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -4197,7 +3716,7 @@ func (d *DB) MarkCardIgnored(userID, cardID int64) error {
 		return err
 	}
 	if _, err := tx.Exec(
-		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ?`,
+		`DELETE FROM user_known_lemmas WHERE user_id = ? AND lang = ? AND lemma = ? AND pos = ? AND pending = 0`,
 		userID, card.Lang, card.Lemma, card.POS,
 	); err != nil {
 		return err

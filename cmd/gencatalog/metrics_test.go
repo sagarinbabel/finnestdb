@@ -100,8 +100,8 @@ func TestComputeMetricsWithFrequency(t *testing.T) {
 
 func TestLemmaCountsSortedAndPunctFiltered(t *testing.T) {
 	lc := lemmaCounts(buildResult())
-	if len(lc) != 5 {
-		t.Fatalf("expected 5 lemma entries, got %d", len(lc))
+	if len(lc) != 6 {
+		t.Fatalf("expected 6 form entries including separate kissa and kissan, got %d", len(lc))
 	}
 	for i := 1; i < len(lc); i++ {
 		if lc[i-1].Lemma > lc[i].Lemma {

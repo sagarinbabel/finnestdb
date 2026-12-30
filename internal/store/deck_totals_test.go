@@ -31,7 +31,8 @@ const countedUserDeckStats = `
 	SELECT d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at,
 	       EXISTS (SELECT 1 FROM user_deck_subscriptions s WHERE s.user_id = ?1 AND s.deck_id = d.id),
 	       COUNT(DISTINCT o.lemma || char(31) || o.pos),
-	       COUNT(DISTINCT CASE WHEN uk.lemma IS NOT NULL THEN o.lemma || char(31) || o.pos END),
+	       COUNT(DISTINCT o.lemma || char(31) || o.pos)
+	       - COUNT(DISTINCT CASE WHEN uk.lemma IS NULL THEN o.lemma || char(31) || o.pos END),
 	       COUNT(DISTINCT CASE
 	           WHEN uk.lemma IS NULL AND ui.lemma IS NULL AND c.id IS NOT NULL
 	            AND (cs.introduced_at IS NOT NULL OR cs.last_answer_at IS NOT NULL)
@@ -44,6 +45,7 @@ const countedUserDeckStats = `
 	  LEFT JOIN occurrence o ON o.deck_id = d.id AND NOT ` + countedSuppressedOccurrence + `
 	  LEFT JOIN user_known_lemmas uk
 	         ON uk.user_id = ?1 AND uk.lang = d.lang AND uk.lemma = o.lemma AND uk.pos = o.pos
+	        AND uk.pending = 0 AND uk.surface_norm = CASE WHEN o.surface <> '' THEN normalize_surface(o.surface) ELSE normalize_surface(o.lemma) END
 	  LEFT JOIN user_ignored_lemmas ui
 	         ON ui.user_id = ?1 AND ui.lang = d.lang AND ui.lemma = o.lemma AND ui.pos = o.pos
 	  LEFT JOIN cards c
@@ -213,7 +215,7 @@ func fillAwkwardDecks(t *testing.T, db *DB, r *rand.Rand) {
 	for u := 1; u <= users; u++ {
 		// From fewer to more listed words than a deck has rows.
 		for i := r.Intn(4) * r.Intn(15); i > 0; i-- {
-			deckTotalsExec(t, db, `INSERT OR IGNORE INTO user_known_lemmas(user_id, lang, lemma, pos) VALUES (?, ?, ?, ?)`,
+			deckTotalsExec(t, db, `INSERT OR IGNORE INTO user_known_lemmas(user_id, lang, lemma, pos, surface_norm) VALUES (?1, ?2, ?3, ?4, normalize_surface(?3))`,
 				u, lang(), pick(deckTotalsWords), pick(deckTotalsPOS))
 		}
 		for i := r.Intn(6); i > 0; i-- {
@@ -348,7 +350,7 @@ func TestQuarantineMatchesAcrossDeckViews(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if personal[0].Unique != words || official[0].Unique != words || len(detail.Lemmas) != words || detail.TotalTokens != tokens {
+			if personal[0].Unique != words || official[0].Unique != words || len(detail.Lemmas) != tokens || detail.TotalTokens != tokens {
 				t.Errorf("user %d: own %d official %d detail %d in %d positions, want %d in %d", user, personal[0].Unique, official[0].Unique, len(detail.Lemmas), detail.TotalTokens, words, tokens)
 			}
 			if tokens == 2 {
@@ -554,8 +556,8 @@ func TestHiddenWordsComeOffTheTotals(t *testing.T) {
 func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 	db := newTestDB(t)
 	for name, query := range map[string]string{"own": userDeckStatsQuery(), "public": publicDecksQuery} {
-		// Both look up hidden words. Only My Decks looks up covered and due words.
-		lookups := map[string]int{"own": 3, "public": 1}[name]
+		// Both look up hidden words. My Decks also looks up listed senses once for both coverage and due stats.
+		lookups := map[string]int{"own": 2, "public": 1}[name]
 		rows, err := db.db.Query(`EXPLAIN QUERY PLAN `+query, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -766,7 +768,8 @@ func TestReviewNumbersMatchSeparateCounts(t *testing.T) {
 		  FROM cards c JOIN card_state cs ON cs.card_id = c.id
 		 WHERE c.user_id = ?1 AND c.mwe_id IS NULL
 		   AND NOT EXISTS (SELECT 1 FROM user_known_lemmas u
-		        WHERE u.user_id = ?1 AND u.lang = c.lang AND u.lemma = c.lemma AND u.pos = c.pos)
+		        WHERE u.user_id = ?1 AND u.lang = c.lang AND u.lemma = c.lemma AND u.pos = c.pos
+		          AND u.pending = 0 AND u.surface_norm = c.surface_norm)
 		   AND NOT EXISTS (SELECT 1 FROM user_ignored_lemmas u
 		        WHERE u.user_id = ?1 AND u.lang = c.lang AND u.lemma = c.lemma AND u.pos = c.pos)
 		   AND NOT EXISTS (SELECT 1 FROM correction_issues ci

@@ -137,3 +137,12 @@ func TestCoverageNoLemmas(t *testing.T) {
 		t.Fatalf("empty-lemma coverage should be zero, got %.3f %d %d", frac, matched, total)
 	}
 }
+
+func TestCoverageNeedsTheFormAndMeaning(t *testing.T) {
+	e := Entry{Lemmas: []LemmaCount{{Surface: "kissa", Lemma: "kissa", POS: "NOUN", Count: 1}, {Surface: "kissan", Lemma: "kissa", POS: "NOUN", Count: 2}}}
+	for _, k := range []KnownLemma{{Lemma: "kissa", POS: "NOUN"}, {Surface: "Kissan", Lemma: "kissa", POS: "NOUN"}} {
+		if f, m, n := e.Coverage([]KnownLemma{k}); f != 0.5 || m != 1 || n != 2 {
+			t.Fatalf("one form must not cover its sibling: %.2f (%d/%d)", f, m, n)
+		}
+	}
+}

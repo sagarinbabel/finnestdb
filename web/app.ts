@@ -106,6 +106,7 @@ interface AmbiguityCandidate {
 // A surface with more than one supported meaning, delivered inline with the
 // parse for signed-in learners. Anonymous parses omit this entirely.
 interface AmbiguousSurface {
+    known?: LemmaStateLookupResponse['states'];
     surface:    string;
     example?:   string;
     candidates: AmbiguityCandidate[];
@@ -262,12 +263,15 @@ interface DeckDetailResponse {
 }
 
 interface KnownLemma {
+    surface?: string;
+    pending?: boolean;
     lemma: string;
     pos:   string;
     lang:  string;
 }
 
 interface KnownWordsImportResponse {
+    needs_sense_confirmation?: number;
     imported:   KnownLemma[];
     unresolved: string[];
 }
@@ -286,6 +290,7 @@ interface KnownWordsListResponse {
 
 interface LemmaStateLookupResponse {
     states: Array<{
+        surface?: string;
         lemma:  string;
         pos:    string;
         status: LemmaStateStatus;
@@ -969,14 +974,40 @@ function posAbbrev(pos: string): string {
     return POS_ABBREV[pos] || pos.toLowerCase();
 }
 
-function lemmaStateKey(lang: string, lemma: string, pos: string): string {
-    return `${lang}\u0000${lemma}\u0000${pos}`;
+function wordSurface(word: WordEntry): string {
+    return word.forms?.[0] || word.lemma;
 }
 
-function currentLemmaState(lemma: string, pos: string): LemmaStateStatus | undefined {
+function uniqueLemmaCount(words: WordEntry[]): number {
+    return new Set(words.map(word => lemmaStateKey('', word.lemma, word.pos))).size;
+}
+
+function lemmaStateKey(lang: string, lemma: string, pos: string, surface = ''): string {
+    return `${lang}\u0000${lemma}\u0000${pos}\u0000${surface.trim().toLowerCase()}`;
+}
+
+function currentLemmaState(lemma: string, pos: string, surface: string): LemmaStateStatus | undefined {
     const lang = state.currentResults?.lang || '';
     if (!lang) return undefined;
-    return state.currentLemmaStates.get(lemmaStateKey(lang, lemma, pos));
+    return state.currentLemmaStates.get(lemmaStateKey(lang, lemma, pos, surface))
+        ?? state.currentLemmaStates.get(lemmaStateKey(lang, lemma, pos));
+}
+
+// Ignore applies to the whole meaning. Knowing, or undoing knowledge,
+// applies only to the spelling the learner chose.
+function recordWordState(lang: string, lemma: string, pos: string, surface: string, status: LemmaStateUpdate): void {
+    const group = lemmaStateKey(lang, lemma, pos);
+    const key = lemmaStateKey(lang, lemma, pos, surface);
+    if (status === 'ignored') {
+        for (const saved of state.currentLemmaStates.keys()) {
+            if (saved.startsWith(group)) state.currentLemmaStates.delete(saved);
+        }
+        state.currentLemmaStates.set(group, status);
+    } else {
+        state.currentLemmaStates.delete(group);
+        if (status === 'known') state.currentLemmaStates.set(key, status);
+        else state.currentLemmaStates.delete(key);
+    }
 }
 
 // One shared collator: localeCompare sets one up again for every comparison.
@@ -1481,6 +1512,7 @@ function sameLearner(session: number): boolean {
 }
 
 function forgetLearnerLists(): void {
+    forgetCatalogFit();
     ++learnerSession;
     state.decks = [];
     state.knownWords = [];
@@ -2061,19 +2093,27 @@ function renderCatalogSection(sectionId: string, gridId: string, show: boolean):
 // Concurrent callers share one in-flight fetch (tracked in catalogPromise) so
 // a second render doesn't resolve early and paint before the data arrives.
 let catalogPromise: Promise<void> | null = null;
+let catalogVersion = 0;
+function forgetCatalogFit(): void {
+    ++catalogVersion;
+    catalogPromise = null;
+    state.catalog = null;
+}
 async function loadCatalog(): Promise<void> {
     if (state.catalog) return;
     if (catalogPromise) return catalogPromise;
+    const version = catalogVersion;
     catalogPromise = (async () => {
         try {
             const resp = await fetchWithDeadline('/api/catalog', { credentials: 'same-origin' });
             if (!resp.ok) return;
-            state.catalog = await resp.json() as CatalogResponse;
+            const catalog = await resp.json() as CatalogResponse;
+            if (version === catalogVersion) state.catalog = catalog;
         } catch {
             // Leave state.catalog null; paintCatalogGrid renders an error line.
         } finally {
             // Allow a retry on the next render if the fetch failed.
-            if (!state.catalog) catalogPromise = null;
+            if (version === catalogVersion && !state.catalog) catalogPromise = null;
         }
     })();
     return catalogPromise;
@@ -2214,6 +2254,7 @@ function renderReviewActivityChart(days: { day: string; count: number }[]): void
 // show none. The recount waits until a page that does is opened.
 let countsStale = false;
 function countsChanged(): void {
+    forgetCatalogFit();
     countsStale = true;
     recountIfShown(); // the learner may have moved on while the click was saved
 }
@@ -2499,12 +2540,12 @@ type LemmaStateUpdate = LemmaStateStatus | 'neutral';
 
 let lastMark = { key: '', at: 0 };
 
-async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: string, trigger: HTMLButtonElement): Promise<void> {
+async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: string, surface: string, trigger: HTMLButtonElement): Promise<void> {
     const session = learnerSession;
     const lang = state.currentResults?.lang;
     if (!lang) return;
 
-    const stateKey = lemmaStateKey(lang, lemma, pos);
+    const stateKey = lemmaStateKey(lang, lemma, pos, surface);
     if (state.pendingLemmaStates.has(stateKey)) return;
     if (lastMark.key === stateKey && performance.now() - lastMark.at < STRAY_CLICK_MS) return;
     state.pendingLemmaStates.add(stateKey);
@@ -2513,9 +2554,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
         refreshWordInTable(state.currentResults, lemma, pos);
     }
     try {
-        const body = status === 'neutral'
-            ? { lang, lemma, pos, status: '' }
-            : { lang, lemma, pos, status };
+        const body = { lang, lemma, pos, surface, status: status === 'neutral' ? '' : status };
         const resp = await fetchWithDeadline('/api/lemma-state', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2527,11 +2566,7 @@ async function markResultLemma(status: LemmaStateUpdate, lemma: string, pos: str
             throw new Error(await resp.text() || 'Failed to update word');
         }
 
-        if (status === 'neutral') {
-            state.currentLemmaStates.delete(stateKey);
-        } else {
-            state.currentLemmaStates.set(stateKey, status);
-        }
+        recordWordState(lang, lemma, pos, surface, status);
         countsChanged();
         const toastMsg = status === 'known'
             ? 'Word marked known.'
@@ -2767,6 +2802,10 @@ function renderVocabAnkiSyncButton(): void {
     btn.classList.toggle('hidden', !visible);
 }
 
+function confirmedFormCount(): number {
+    return state.knownWords.filter(word => !word.pending).length;
+}
+
 function renderVocabLangStat(): void {
     const langNameEl = document.getElementById('vocab-stat-lang-name');
     if (langNameEl) {
@@ -2778,7 +2817,7 @@ function renderVocabLangStat(): void {
         // accurate even before the in-memory list is loaded). Fall back to
         // the loaded list length once it lands.
         const fromStats = state.languageStats?.[state.activeLanguage]?.known_words;
-        const fallback = state.knownWords.length;
+        const fallback = confirmedFormCount();
         const value = fromStats !== undefined ? fromStats : fallback;
         langCount.textContent = missingCountsText() ? '-' : value.toLocaleString();
     }
@@ -2798,7 +2837,7 @@ function renderKnownWordsPanel(): void {
     empty.classList.toggle('hidden', words.length > 0);
     list.classList.toggle('hidden', words.length === 0);
     if (summary && !summary.textContent) {
-        summary.textContent = words.length === 0 ? '' : `${words.length.toLocaleString()} known`;
+        summary.textContent = words.length === 0 ? '' : `${confirmedFormCount().toLocaleString()} known`;
     }
 
     if (words.length === 0) {
@@ -2807,9 +2846,10 @@ function renderKnownWordsPanel(): void {
     }
 
     list.innerHTML = words.map(word => `<div class="known-word-chip">
-        <span>${escapeHtml(word.lemma)}</span>
-        <span class="known-word-pos">${escapeHtml(posLabel(word.pos))}</span>
-        <button type="button" class="known-word-delete" aria-label="Remove ${escapeAttr(word.lemma)}" data-known-lemma="${escapeAttr(word.lemma)}" data-known-pos="${escapeAttr(word.pos)}">×</button>
+        <span>${escapeHtml(word.surface || word.lemma)}</span>
+        <span class="known-word-pos">${word.pending ? 'Choose a meaning in Inspect' :
+            (word.surface ? (word.surface !== word.lemma ? escapeHtml(word.lemma) + ' · ' : '') : 'Legacy · ') + escapeHtml(posLabel(word.pos))}</span>
+        <button type="button" class="known-word-delete" aria-label="Remove ${escapeAttr(word.surface || word.lemma)}" data-known-surface="${escapeAttr(word.surface || '')}" data-known-lemma="${escapeAttr(word.lemma)}" data-known-pos="${escapeAttr(word.pos)}">×</button>
     </div>`).join('');
 
     renderVocabLangStat();
@@ -2866,18 +2906,19 @@ async function loadKnownWords(): Promise<void> {
 
 function showKnownWords(): void {
     const summary = document.getElementById('known-words-summary');
-    if (summary) summary.textContent = state.knownWords.length === 0 ? '' : `${state.knownWords.length.toLocaleString()} known`;
+    if (summary) summary.textContent = state.knownWords.length === 0 ? '' : `${confirmedFormCount().toLocaleString()} known`;
     renderKnownWordsPanel();
 }
 
 // Call once a change is saved and in state.knownWords. That is every known word
 // of its language, so the known counts are right without waiting for the recount.
 function knownWordsChanged(): void {
+    forgetCatalogFit();
     knownWordsChanges++;
     const stats = state.languageStats[knownWordsLang];
     if (state.dashboard && stats) {
-        state.dashboard.known_count += state.knownWords.length - stats.known_words;
-        stats.known_words = state.knownWords.length;
+        state.dashboard.known_count += confirmedFormCount() - stats.known_words;
+        stats.known_words = confirmedFormCount();
     }
     showSavedChange();
 }
@@ -2896,8 +2937,9 @@ async function postKnownWords(words: string[], source: 'manual' | 'anki' = 'manu
 
 function describeImportResult(data: KnownWordsImportResponse): string {
     const importedCount = data.imported?.length || 0;
+    const pending = data.needs_sense_confirmation || 0;
     const unresolvedCount = data.unresolved?.length || 0;
-    return `${importedCount} imported${unresolvedCount ? `, ${unresolvedCount} unresolved` : ''}`;
+    return `${importedCount} imported${pending ? `, ${pending} awaiting confirmation in Inspect` : ''}${unresolvedCount ? `, ${unresolvedCount} unresolved` : ''}`;
 }
 
 async function putKnownWords(words: string[], scope: 'anki' | 'all' = 'anki', lang: string = state.activeLanguage, signal?: AbortSignal): Promise<KnownWordsReplaceResponse> {
@@ -3374,7 +3416,7 @@ function ankiReplaceConfirmMessage(langName: string, preserveManual: boolean): s
     if (preserveManual) {
         return `This will sync your ${langName} Anki-imported known-words to exactly what's in the selected Anki decks. Words you added through the textbox or a file will be kept; Anki-imported words not in this selection will be removed.`;
     }
-    return `This will sync your ${langName} known-words to exactly what's in the selected Anki decks. Lemmas not in this selection - including ones you added through the textbox or a file - will be removed.`;
+    return `This will sync your ${langName} known-words to exactly what's in the selected Anki decks. Forms not in this selection - including ones you added through the textbox or a file - will be removed.`;
 }
 
 async function runAnkiSyncFlow(): Promise<void> {
@@ -4698,13 +4740,14 @@ async function copyAnkiSetupConfig(): Promise<void> {
 // double click. Guard the request and a short interval after the list moves.
 let nextWordRemoval = 0;
 
-async function deleteKnownWord(lemma: string, pos: string): Promise<void> {
+async function deleteKnownWord(lemma: string, pos: string, surface: string): Promise<void> {
     const session = learnerSession;
     if (!sameLearner(session) || performance.now() < nextWordRemoval) return;
     nextWordRemoval = Infinity;
     const lang = state.activeLanguage;
     try {
         const params = new URLSearchParams({ lang, lemma, pos });
+        if (surface) params.set('surface', surface);
         const resp = await fetchWithDeadline(`/api/known-words?${params.toString()}`, {
             method: 'DELETE',
             credentials: 'same-origin',
@@ -4712,7 +4755,7 @@ async function deleteKnownWord(lemma: string, pos: string): Promise<void> {
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to remove known word');
         if (!sameLearner(session)) return;
         nextWordRemoval = performance.now() + STRAY_CLICK_MS;
-        state.knownWords = state.knownWords.filter(word => !(word.lemma === lemma && word.pos === pos && word.lang === lang));
+        state.knownWords = state.knownWords.filter(word => !(word.lemma === lemma && word.pos === pos && word.lang === lang && (word.surface || '') === surface));
         showKnownWords();
         knownWordsChanged();
         showToast('Known word removed.', 'success');
@@ -5347,7 +5390,7 @@ function renderChapterNav(): void {
         const wordsLabel = `${words.toLocaleString()} word${words === 1 ? '' : 's'}`;
         const cached = state.epubChapterCache.get(idx);
         const lemmasLabel = cached
-            ? `${cached.words.length.toLocaleString()} lemma${cached.words.length === 1 ? '' : 's'}`
+            ? `${uniqueLemmaCount(cached.words).toLocaleString()} lemma${uniqueLemmaCount(cached.words) === 1 ? '' : 's'}`
             : '- lemmas';
         return `${wordsLabel} · ${lemmasLabel}`;
     };
@@ -5978,7 +6021,7 @@ function computeCoverageReveal(data: ParseResponse): CoverageRevealModel {
         // Signed-in: covered = known OR ignored, read through the live map so
         // in-session changes are reflected. Anonymous has no known state, so
         // every word is an unlock candidate and coverage starts at zero.
-        const stateNow = anonymous ? undefined : currentLemmaState(word.lemma, word.pos);
+        const stateNow = anonymous ? undefined : currentLemmaState(word.lemma, word.pos, wordSurface(word));
         if (stateNow === 'known' || stateNow === 'ignored') {
             coveredMass += count;
         } else {
@@ -6274,7 +6317,7 @@ function renderAmbiguityPanel(lang: string, amb: AmbiguousSurface): string {
         : '';
     const rows = amb.candidates.map(c => {
         const key = senseKey(amb.surface, c.lemma, c.pos);
-        const isKnown = currentLemmaState(c.lemma, c.pos) === 'known';
+        const isKnown = currentLemmaState(c.lemma, c.pos, amb.surface) === 'known';
         const isStudy = state.selectedSenses.has(key);
         const pending = state.ambiguityKnownPending.has(key);
         const glossHtml = c.gloss
@@ -6327,12 +6370,12 @@ function renderAmbiguityPanel(lang: string, amb: AmbiguousSurface): string {
 
 // wordStateButton is a row's Known or Ignore button. The full table render and
 // refreshWordInTable both use it, so the two can't drift apart.
-function wordStateButton(lang: string, lemma: string, pos: string, target: LemmaStateStatus): string {
-    const active = currentLemmaState(lemma, pos) === target;
-    const attrs = `data-lemma-status="${active ? 'neutral' : target}"
+function wordStateButton(lang: string, lemma: string, pos: string, surface: string, target: LemmaStateStatus): string {
+    const active = currentLemmaState(lemma, pos, surface) === target;
+    const attrs = `data-surface="${escapeAttr(surface)}" data-lemma-status="${active ? 'neutral' : target}"
                     data-lemma="${escapeAttr(lemma)}"
                     data-pos="${escapeAttr(pos)}"
-                    ${state.pendingLemmaStates.has(lemmaStateKey(lang, lemma, pos)) ? 'disabled' : ''}`;
+                    ${state.pendingLemmaStates.has(lemmaStateKey(lang, lemma, pos, surface)) ? 'disabled' : ''}`;
     if (target === 'known') {
         const icon = active
             ? '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -6348,7 +6391,7 @@ function wordStateButton(lang: string, lemma: string, pos: string, target: Lemma
     const trashIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.7 9.5a1 1 0 001 .9h2.6a1 1 0 001-.9L11 4M7 7v5M9 7v5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return `<button type="button"
                     class="word-icon-btn word-icon-ignore${active ? ' is-active' : ''}"
-                    data-tooltip="${tooltip}"
+                    data-tooltip="${tooltip} all forms of this meaning"
                     aria-label="${tooltip}"
                     ${attrs}>${trashIcon}</button>`;
 }
@@ -6415,8 +6458,8 @@ function renderResultsTable(data: ParseResponse): void {
         const pencilIcon = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.5 2.5l2 2-7.5 7.5-2.5.5.5-2.5 7.5-7.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         const actionCell = showActions
             ? `<td class="col-actions"><div class="word-actions">
-                ${wordStateButton(data.lang, w.lemma, w.pos, 'known')}
-                ${wordStateButton(data.lang, w.lemma, w.pos, 'ignored')}
+                ${wordStateButton(data.lang, w.lemma, w.pos, surfaceForm, 'known')}
+                ${wordStateButton(data.lang, w.lemma, w.pos, surfaceForm, 'ignored')}
                 <button type="button" class="word-icon-btn correction-btn"
                     data-lemma="${escapeHtml(w.lemma)}"
                     data-pos="${escapeHtml(w.pos)}"
@@ -6445,7 +6488,7 @@ function renderResultsTable(data: ParseResponse): void {
             <td class="col-row">${index + 1}</td>
             <td class="col-lemma">
                 <div class="lemma-pos-grid">
-                    <span class="lemma-side">${escapeHtml(w.lemma)}${grammarBadge}</span>
+                    <span class="lemma-side">${showActions && surfaceForm.toLowerCase() !== w.lemma.toLowerCase() ? escapeHtml(surfaceForm) + ' → ' : ''}${escapeHtml(w.lemma)}${grammarBadge}</span>
                     <span class="pos-side">${posPill}</span>
                 </div>
                 ${exampleToggle}
@@ -6522,7 +6565,7 @@ function wireRows(rows: DocumentFragment, data: ParseResponse): void {
             const lemma = btn.dataset.lemma || '';
             const pos = btn.dataset.pos || '';
             if (status && lemma && pos) {
-                void markResultLemma(status, lemma, pos, btn);
+                void markResultLemma(status, lemma, pos, btn.dataset.surface || lemma, btn);
             }
         });
     });
@@ -6579,7 +6622,7 @@ function refreshWordInTable(data: ParseResponse, lemma: string, pos: string): vo
     document.querySelectorAll<HTMLButtonElement>('#word-table-body [data-lemma-status]').forEach(btn => {
         if (btn.dataset.lemma !== lemma || btn.dataset.pos !== pos) return;
         const target = btn.classList.contains('word-pill-known') ? 'known' : 'ignored';
-        fresh.innerHTML = wordStateButton(data.lang, lemma, pos, target);
+        fresh.innerHTML = wordStateButton(data.lang, lemma, pos, btn.dataset.surface || lemma, target);
         const next = fresh.content.firstElementChild as HTMLButtonElement;
         btn.disabled = next.disabled;
         // Same state (the click itself, a failed save): nothing else to redraw.
@@ -6664,11 +6707,11 @@ async function ambiguityMarkKnown(lang: string, surface: string, lemma: string, 
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ lang, lemma, pos, status: 'known' }),
+            body: JSON.stringify({ lang, surface, lemma, pos, status: 'known' }),
         });
         if (!sameLearner(session)) return;
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to update word');
-        state.currentLemmaStates.set(lemmaStateKey(lang, lemma, pos), 'known');
+        recordWordState(lang, lemma, pos, surface, 'known');
         // A known sense is no longer a study candidate.
         state.selectedSenses.delete(key);
         countsChanged();
@@ -6751,13 +6794,13 @@ function readTokenStatus(rows: WordEntry[]): ReadTokenStatus {
     let sawLearning = false;
     let sawNew = false;
     for (const w of rows) {
-        const st = currentLemmaState(w.lemma, w.pos);
+        const st = currentLemmaState(w.lemma, w.pos, wordSurface(w));
         if (st === 'known') return 'known';
         if (st === 'ignored') return 'neutral';
         // Study selection: any selected sense whose (lemma,pos) matches this row.
         const studied = [...state.selectedSenses].some(k => {
-            const [, lemma, pos] = k.split(SENSE_KEY_SEP);
-            return lemma === w.lemma && pos === w.pos;
+            const [form, lemma, pos] = k.split(SENSE_KEY_SEP);
+            return form.toLowerCase() === wordSurface(w).toLowerCase() && lemma === w.lemma && pos === w.pos;
         });
         if (studied) sawLearning = true;
         else sawNew = true;
@@ -7011,12 +7054,12 @@ function renderReadPopoverBody(surface: string, data: ParseResponse): string {
             <p class="read-pop-gloss">${glossHtml}</p>`;
         if (anonymous) return `<div class="read-pop-sense">${head}</div>`;
 
-        const st = currentLemmaState(w.lemma, w.pos);
+        const st = currentLemmaState(w.lemma, w.pos, wordSurface(w));
         const key = senseKey(surface, w.lemma, w.pos);
         const isKnown = st === 'known';
         const isIgnored = st === 'ignored';
         const isStudy = state.selectedSenses.has(key);
-        const pending = state.pendingLemmaStates.has(lemmaStateKey(data.lang, w.lemma, w.pos));
+        const pending = state.pendingLemmaStates.has(lemmaStateKey(data.lang, w.lemma, w.pos, surface));
         // Actions mirror the table's known/ignore + the chip's study semantics.
         const actions = `<div class="read-pop-actions"
                 data-surface="${escapeAttr(surface)}"
@@ -7145,10 +7188,10 @@ function wireReadPopoverControls(body: HTMLElement, data: ParseResponse): void {
                 body.innerHTML = renderReadPopoverBody(surface, data);
                 wireReadPopoverControls(body, data);
             } else if (action === 'known') {
-                const next: LemmaStateUpdate = currentLemmaState(lemma, pos) === 'known' ? 'neutral' : 'known';
+                const next: LemmaStateUpdate = currentLemmaState(lemma, pos, surface) === 'known' ? 'neutral' : 'known';
                 void markReadLemma(next, surface, lemma, pos, data);
             } else if (action === 'ignore') {
-                const next: LemmaStateUpdate = currentLemmaState(lemma, pos) === 'ignored' ? 'neutral' : 'ignored';
+                const next: LemmaStateUpdate = currentLemmaState(lemma, pos, surface) === 'ignored' ? 'neutral' : 'ignored';
                 void markReadLemma(next, surface, lemma, pos, data);
             }
         });
@@ -7164,7 +7207,7 @@ async function markReadLemma(status: LemmaStateUpdate, surface: string, lemma: s
     // A dummy trigger button satisfies markResultLemma's disable/enable contract
     // without coupling to a specific DOM node (the popover re-renders anyway).
     const trigger = document.createElement('button');
-    await markResultLemma(status, lemma, pos, trigger);
+    await markResultLemma(status, lemma, pos, surface, trigger);
     // If the popover is still open on this surface, re-render its body.
     if (state.readPopoverSurface === surface) redrawReadPopover(data);
 }
@@ -7264,7 +7307,7 @@ function showResults(
 ): void {
     const langName = data.lang === 'FI' ? 'Finnish' : 'Estonian';
     const preview  = textPreview.replace(/\s+/g, ' ').trim();
-    const uniqueLemmas = data.words.length;
+    const uniqueLemmas = uniqueLemmaCount(data.words);
     const coverage = computeCoverageScore(data);
 
     document.body.dataset.resultsContext = context;
@@ -7328,7 +7371,7 @@ function showResults(
     state.pendingLemmaStates.clear();
     for (const word of data.words) {
         if (word.learning_state) {
-            state.currentLemmaStates.set(lemmaStateKey(data.lang, word.lemma, word.pos), word.learning_state);
+            recordWordState(data.lang, word.lemma, word.pos, wordSurface(word), word.learning_state);
         }
     }
     // Reset and hydrate Multiple-possible-meanings state for this parse.
@@ -7338,6 +7381,9 @@ function showResults(
     state.ambiguityKnownPending.clear();
     for (const amb of data.ambiguous_surfaces || []) {
         state.ambiguityBySurface.set(amb.surface, amb);
+        for (const item of amb.known || []) {
+            recordWordState(data.lang, item.lemma, item.pos, amb.surface, item.status);
+        }
     }
     // Surface → WordEntry index for the Read view's token coloring + popover.
     state.formIndex = buildFormIndex(data);
@@ -7543,15 +7589,16 @@ function persistLastParse(data: ParseResponse, textPreview: string, parserMode: 
 
 async function hydrateLearningStates(data: ParseResponse): Promise<ParseResponse> {
     const seen = new Set<string>();
-    const lemmas: Array<{ lemma: string; pos: string }> = [];
-    for (const word of data.words) {
-        const lemma = word.lemma.trim();
-        const pos = word.pos.trim();
-        if (!lemma || !pos) continue;
-        const key = `${lemma}\u0000${pos}`;
-        if (seen.has(key)) continue;
+    const lemmas: Array<{ lemma: string; pos: string; surface: string }> = [];
+    function add(lemma: string, pos: string, surface: string): void {
+        const key = lemmaStateKey(data.lang, lemma, pos, surface);
+        if (!lemma || !pos || seen.has(key)) return;
         seen.add(key);
-        lemmas.push({ lemma, pos });
+        lemmas.push({ lemma, pos, surface });
+    }
+    for (const word of data.words) add(word.lemma, word.pos, wordSurface(word));
+    for (const amb of data.ambiguous_surfaces || []) {
+        for (const c of amb.candidates) add(c.lemma, c.pos, amb.surface);
     }
     if (lemmas.length === 0) return data;
 
@@ -7567,15 +7614,20 @@ async function hydrateLearningStates(data: ParseResponse): Promise<ParseResponse
         const states = new Map<string, LemmaStateStatus>();
         for (const item of payload.states || []) {
             if (item.status) {
-                states.set(lemmaStateKey(data.lang, item.lemma, item.pos), item.status);
+                states.set(lemmaStateKey(data.lang, item.lemma, item.pos, item.surface || item.lemma), item.status);
             }
         }
         const refresh = (word: WordEntry): WordEntry => ({
-            ...word, learning_state: states.get(lemmaStateKey(data.lang, word.lemma, word.pos)),
+            ...word, learning_state: states.get(lemmaStateKey(data.lang, word.lemma, word.pos, wordSurface(word))),
         });
         return {
             ...data,
             words: data.words.map(refresh),
+            ambiguous_surfaces: data.ambiguous_surfaces?.map(amb => ({
+                ...amb, known: amb.candidates.filter(c =>
+                    states.get(lemmaStateKey(data.lang, c.lemma, c.pos, amb.surface)) === 'known'
+                ).map(c => ({ lemma: c.lemma, pos: c.pos, status: 'known' as const })),
+            })),
             chapters: data.chapters?.map(ch => ({ ...ch, words: ch.words.map(refresh) })),
         };
     } catch {
@@ -7623,12 +7675,15 @@ async function restoreLastParse(): Promise<boolean> {
     const epub = payload.epub || null;
     const source = epub ? epub.fullText.trim() : payload.sourceText;
     let fresh: ParseResponse;
-    if (payload.data) {
+    // Reparse grouped anonymous or pre-upgrade rows before offering per-form actions.
+    const grouped = payload.data?.words.some(w =>
+        w.forms?.some(form => form.toLowerCase() !== wordSurface(w).toLowerCase()));
+    if (payload.data && !grouped) {
         fresh = await hydrateLearningStates(payload.data);
     } else {
         // Inspect is stateless. Only a save or feedback creates a History entry.
-        if (!sameLearner(session) || !payload.owner || !source || source.length > MAX_CHARS) return false;
-        const body = { lang: payload.lang, parser: payload.parserMode };
+        if (!sameLearner(session) || !state.user || !source || source.length > MAX_CHARS) return false;
+        const body = { lang: payload.lang || payload.data?.lang, parser: payload.parserMode };
         try {
             const resp = await fetchWithDeadline('/api/parse', {
                 method: 'POST',
@@ -8836,7 +8891,7 @@ function initCorrectionModal(): void {
             } else {
                 body.source_text = state.currentSourceText;
                 body.total_tokens = results.total_tokens;
-                body.unique_lemma_count = results.words.length;
+                body.unique_lemma_count = uniqueLemmaCount(results.words);
             }
 
             const resp = await fetchWithDeadline('/api/parse/feedback', {
@@ -9069,7 +9124,7 @@ function initKnownWordsPanel(): void {
         if (!target) return;
         const lemma = target.getAttribute('data-known-lemma');
         const pos = target.getAttribute('data-known-pos');
-        if (lemma && pos) void deleteKnownWord(lemma, pos);
+        if (lemma && pos) void deleteKnownWord(lemma, pos, target.getAttribute('data-known-surface') || '');
     });
 
     document.getElementById('vocab-delete-all')?.addEventListener('click', () => {

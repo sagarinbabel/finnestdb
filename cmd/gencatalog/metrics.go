@@ -110,18 +110,28 @@ func computeMetrics(res *parsecore.ParseResult, freqRanks map[string]int) catalo
 // lemmaCounts converts the parse result's word list into the precomputed
 // (lemma, pos, count) list stored per catalog entry, sorted for stable output.
 func lemmaCounts(res *parsecore.ParseResult) []catalog.LemmaCount {
-	out := make([]catalog.LemmaCount, 0, len(res.Words))
-	for _, w := range res.Words {
-		if w.POS == "PUNCT" || strings.TrimSpace(w.Lemma) == "" {
-			continue
+	// Keep difficulty based on lemmas. Only personal fit needs the actual inflections.
+	counts := map[catalog.KnownLemma]int{}
+	for _, sent := range res.Sentences {
+		for _, t := range sent.Tokens {
+			if t.POS == "PUNCT" || strings.TrimSpace(t.Lemma) == "" || strings.TrimSpace(t.Form) == "" {
+				continue
+			}
+			counts[catalog.KnownLemma{Surface: strings.ToLower(strings.TrimSpace(t.Form)), Lemma: t.Lemma, POS: t.POS}]++
 		}
-		out = append(out, catalog.LemmaCount{Lemma: w.Lemma, POS: w.POS, Count: w.Count})
+	}
+	out := make([]catalog.LemmaCount, 0, len(counts))
+	for k, n := range counts {
+		out = append(out, catalog.LemmaCount{Surface: k.Surface, Lemma: k.Lemma, POS: k.POS, Count: n})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Lemma != out[j].Lemma {
 			return out[i].Lemma < out[j].Lemma
 		}
-		return out[i].POS < out[j].POS
+		if out[i].POS != out[j].POS {
+			return out[i].POS < out[j].POS
+		}
+		return out[i].Surface < out[j].Surface
 	})
 	return out
 }

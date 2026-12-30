@@ -68,7 +68,7 @@ func assertNotBothKnownAndIgnored(t *testing.T, db *DB, userID int64, via string
 		  JOIN user_ignored_lemmas i
 		    ON i.user_id = k.user_id AND i.lang = k.lang
 		   AND i.lemma = k.lemma AND i.pos = k.pos
-		 WHERE k.user_id = ?`, userID).Scan(&both); err != nil {
+		 WHERE k.user_id = ? AND k.pending = 0`, userID).Scan(&both); err != nil {
 		t.Fatal(err)
 	}
 	if both != 0 {
@@ -450,8 +450,15 @@ func TestDashboardCountersApplyTheSameFilters(t *testing.T) {
 		t.Fatalf("CardsInReview=%d before marking known, want 1", before)
 	}
 
-	// Marking the lemma known removes it from due and new; in-review must agree.
+	// The singular leaves the plural in review. Only the exact form should
+	// disappear from all three counters.
 	if err := db.MarkLemmaKnown(u.ID, "FI", "kissa", "NOUN"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.CardsInReview(u.ID); err != nil || n != 1 {
+		t.Fatalf("singular hid the plural card: %d %v", n, err)
+	}
+	if err := db.MarkSurfaceKnown(u.ID, "FI", "kissat", "kissa", "NOUN"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := db.CardsInReview(u.ID)
@@ -466,8 +473,8 @@ func TestDashboardCountersApplyTheSameFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after != 0 {
-		t.Errorf("CardsInReview=%d after the lemma was marked known (due=%d new=%d); the counters disagree",
+	if after != 0 || due != 0 || newCards != 0 {
+		t.Errorf("CardsInReview=%d after the form was marked known (due=%d new=%d); the counters disagree",
 			after, due, newCards)
 	}
 }
