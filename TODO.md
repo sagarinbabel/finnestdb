@@ -281,6 +281,18 @@ Classify each issue with the rubric in
   does not violate the rubric.
 - `post-alpha`: tracked but not part of the launch bar.
 
+**Local release, 2026-12-30.** The 18 remaining engineering reports from
+the December handover and the [analyzer setup](docs/LOCAL_TOOLING.md#check-the-shared-interpreter)
+are covered by the local release. See [server and backup changes](https://github.com/sagarinbabel/finnestdb/pull/344),
+[Anki selection and batching](https://github.com/sagarinbabel/finnestdb/pull/345),
+[books and deck consistency](https://github.com/sagarinbabel/finnestdb/pull/346),
+[account erasure](docs/DEPLOYMENT.md#learner-data-upgrade) and
+[browser behavior](docs/USER_FLOWS.md#reading-and-retrying).
+Public sign-up stays closed. Michael Nock has the [three Estonian readings](https://github.com/sagarinbabel/finnestdb/issues/343)
+for review. Record his ratings only after he replies, regenerate the catalog
+and check the result. The replacement Finnish article and the remaining
+30 texts in the catalog plan need separate work.
+
 **Resolved on the local candidate, 2026-12-28.** The two December blockers
 below no longer appear in the open ledger. Repeat the account and data checks
 on the selected host before opening sign-up. The local run used a restored

@@ -1793,6 +1793,9 @@ func (d *DB) DeleteUserCascade(userID int64) error {
 	if err := revokeForDeletion(tx, userID); err != nil {
 		return err
 	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	if err := d.finishAccountDeletion(userID); err != nil {
 		return fmt.Errorf("%w: %w", ErrDeletionPending, err)
 	}

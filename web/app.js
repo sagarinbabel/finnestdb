@@ -6996,7 +6996,7 @@ async function restoreLastParse() {
             return false;
         const body = { lang: payload.lang, parser: payload.parserMode };
         try {
-            const resp = await fetch('/api/parse', {
+            const resp = await fetchWithDeadline('/api/parse', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',

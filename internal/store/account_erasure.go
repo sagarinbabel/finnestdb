@@ -37,7 +37,7 @@ func revokeForDeletion(tx *sql.Tx, id int64) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // A book can contain more than a million occurrences. Each statement group

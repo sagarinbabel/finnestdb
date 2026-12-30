@@ -24,7 +24,7 @@ const parsedBook = {
   ],
 };
 
-type Waiting = { answer: (status?: number, body?: unknown) => Promise<void>; drop: () => Promise<void>; asked: () => number };
+type Waiting = { answer: (status?: number, body?: unknown, headers?: Record<string, string>) => Promise<void>; drop: () => Promise<void>; asked: () => number };
 
 async function start(page: Page, { signedIn = true } = {}): Promise<Waiting> {
   await page.clock.install();
@@ -49,7 +49,7 @@ async function start(page: Page, { signedIn = true } = {}): Promise<Waiting> {
   const next = async () => { await expect.poll(() => waiting.length).toBeGreaterThan(0); return waiting.shift(); };
   await page.goto(signedIn ? '/#/inspect' : '/#/');
   return {
-    answer: async (status = 200, body = parsed) => (await next()).fulfill(json(body, status)),
+    answer: async (status = 200, body = parsed, headers) => (await next()).fulfill({ ...json(body, status), headers }),
     drop: async () => (await next()).abort('connectionreset'),
     asked: () => asked,
   };
@@ -173,7 +173,12 @@ for (const width of [320, 1280]) {
 }
 
 for (const [name, fail, message] of [
-  ['the server is full', (s: Waiting) => s.answer(503, { error: 'Parser is at capacity. Please retry shortly.' }), 'at capacity'],
+  ['the server is still full after one retry', async (s: Waiting) => {
+    const busy = { error: 'Parser is at capacity. Please retry shortly.' };
+    await s.answer(503, busy);
+    await s.answer(503, busy);
+    expect(s.asked()).toBe(2);
+  }, 'at capacity'],
   ['the visitor has asked too often', (s: Waiting) => s.answer(429, { error: 'rate limit exceeded' }), 'rate limit'],
   ['the text is too long', (s: Waiting) => s.answer(400, { error: 'text exceeds maximum length' }), 'maximum length'],
   ['the connection drops', (s: Waiting) => s.drop(), 'Parse failed'],
@@ -250,9 +255,11 @@ test('a wait shorter than the limit shows nothing new, and neither does a quick 
   await page.clock.pauseAt(Date.now() + 60_000);
   await page.locator('#inspect-submit').click();
   await page.clock.runFor(LIMIT_MS - 1);
-  await server.answer(503, { error: 'Parser is at capacity. Please retry shortly.' });
+  // A delay above the ten-second retry limit must return control immediately.
+  await server.answer(503, { error: 'Parser is at capacity. Please retry shortly.' }, { 'Retry-After': '11' });
   await expect(page.locator('#toast-container')).toContainText('at capacity');
   await page.clock.runFor(2 * LIMIT_MS);
+  expect(server.asked()).toBe(1);
   expect(await page.evaluate(() => (window as any).seen)).toEqual([]);
 
   await page.locator('#inspect-submit').click();

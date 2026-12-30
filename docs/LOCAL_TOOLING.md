@@ -20,6 +20,25 @@ either pass that path explicitly to the generator or canonicalize it under
 `localdata/`. Do not ask the user to provide a tool until this check has been
 run and the relevant lines have been read.
 
+## Check the shared interpreter
+
+After a Python upgrade, a broken link can leave the packages installed but
+prevent both analyzers from running. From the project root, check the
+interpreter, then exercise the adapters with real input.
+
+```sh
+test -x .venv/bin/python && .venv/bin/python -V
+make doctor
+printf 'Kissa nukkuu.' | .venv/bin/python scripts/omorfi_adapter_example.py --lang FI
+printf 'Kass magab.' | .venv/bin/python scripts/estnltk_adapter_example.py --lang ET
+```
+
+If the base interpreter disappeared, inspect the links under `.venv/bin`
+and `home` and `executable` in `.venv/pyvenv.cfg`. Restore a compatible
+interpreter of the same Python minor version and architecture. Check that
+both adapters return analyses before using the shared environment in a
+parser comparison. Worktrees should still link to this single environment.
+
 ## Canonical Local Paths
 
 | Purpose | Canonical path or command | Notes |

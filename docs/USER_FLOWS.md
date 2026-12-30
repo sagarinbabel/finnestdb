@@ -742,6 +742,24 @@ losing today.
   feels good but conflates display state with edit state and breaks
   the table sort).
 
+## Reading and retrying
+
+The latest file selection wins even if a previous upload finishes later.
+Refresh restores the current chapter. If a signed-in result is too large
+for tab storage, the page tries to keep the smaller source and parse it
+again under the same login. If even the source will not fit, reopen the
+file. This recovery creates no saved deck or History entry.
+
+A busy parser can retry once after a short delay, up to ten seconds.
+With no delay supplied it waits two seconds. A change of login or route
+cancels the retry. Rate limits and saves never trigger an automatic retry.
+A silent request times out after one minute, or seven minutes for larger
+transfers such as books. This browser deadline does not extend the
+server's six-minute transfer ceiling.
+
+Hidden words are excluded consistently from the deck views. Renaming a
+published deck refreshes its title in other open Official tabs.
+
 ## Privacy posture (visible UX)
 
 Changing accounts or signing out clears vocabulary, deck content, Review,
@@ -754,7 +772,9 @@ work. Save drafts first because navigation can discard unsent edits.
 A rapid double click removes only the chosen known word. In Anki, selecting
 a parent and clearing a child keeps the parent's own notes and the other
 branches. Explicitly selecting a grandchild adds that branch back. The
-same selection applies on quick sync.
+same selection applies on quick sync. Names containing quotes, backslashes
+or stars are treated literally. Large selections are searched in groups of
+up to 60. If a search fails, the import stops before replacing vocabulary.
 
 The dictation emphasized privacy. This is what we should put in front
 of the user, in priority order:
@@ -899,7 +919,9 @@ It opens a danger-styled confirmation dialog spelling out permanence
 known/ignored words are deleted; cannot be undone). Confirming sends
 `DELETE /api/me`, which cascades user data server-side and invalidates
 the session; the client then clears local state and returns to the
-signed-out landing page.
+signed-out landing page. For large accounts the server revokes access
+before it finishes erasing data. If cleanup is interrupted, the learner
+sees a pending deletion message. The server resumes cleanup on restart.
 
 ## What's new vs. what's already on `main`
 

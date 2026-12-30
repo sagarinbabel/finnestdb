@@ -136,8 +136,13 @@ test('a large book replaces the older result even when the parsed response excee
     text: source, char_count: source.length, book_title: 'Long book',
     chapters: parts.map(p => ({ ...p, char_count: p.text.length })),
   } }));
+  let parses = 0;
   await page.route('**/api/parse', route => {
     const { chapters } = route.request().postDataJSON();
+    // The compact restore also goes through the busy-parser path.
+    if (++parses === 2) {
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '0' }, json: { error: 'At capacity' } });
+    }
     expect(chapters).toEqual(parts);
     return route.fulfill({ json: {
       lang: 'FI', total_tokens: 60_002, parse_duration_ms: 1,

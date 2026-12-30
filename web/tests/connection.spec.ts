@@ -54,3 +54,18 @@ for (const status of [503, 429, 400]) {
     expect(calls).toBe(status === 503 ? 2 : 1);
   });
 }
+
+test('the busy-parser retry never sends text under a replacement login', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/parse', route => {
+    calls++;
+    return route.fulfill({ status: 503, headers: { 'Retry-After': '1' }, json: { error: 'At capacity' } });
+  });
+  await openDemo(page);
+  const busy = page.waitForResponse('**/api/parse');
+  await page.locator('#landing-submit').click();
+  await busy;
+  await page.evaluate(() => { document.cookie = 'history_view=replaced; path=/'; });
+  await page.waitForTimeout(1250);
+  expect(calls).toBe(1);
+});

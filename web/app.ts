@@ -7611,7 +7611,7 @@ async function restoreLastParse(): Promise<boolean> {
         if (!sameLearner(session) || !payload.owner || !source || source.length > MAX_CHARS) return false;
         const body = { lang: payload.lang, parser: payload.parserMode };
         try {
-            const resp = await fetch('/api/parse', {
+            const resp = await fetchWithDeadline('/api/parse', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'same-origin',

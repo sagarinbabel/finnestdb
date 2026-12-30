@@ -223,13 +223,13 @@ The app versions its own JS/CSS so a deploy never leaves a browser running stale
 `app.js` (this bit an operator during manual testing after a `git pull`). It is
 handled entirely in-process - no build step, no CDN config:
 
-- On startup the server hashes `web/app.js` and `web/styles.css` (short sha256)
+- On startup the server hashes `web/theme.js`, `web/app.js` and `web/styles.css` (short sha256)
   and logs the stamps: `asset app.js versioned as ?v=<hash>`.
 - `index.html` is served with `Cache-Control: no-cache` (always revalidated) and
-  its `app.js` / `styles.css` references are re-stamped with the current hashes
+  its script and stylesheet references are re-stamped with the current hashes
   on every request. So a browser always fetches the current `index.html`, which
   points at the current asset URLs.
-- `app.js` / `styles.css` are served with `Cache-Control: no-cache,
+- `theme.js`, `app.js` and `styles.css` are served with `Cache-Control: no-cache,
   must-revalidate` and a content-hash `ETag`, so even an intermediary that
   strips the `?v=` query revalidates instead of serving stale bytes. Matching
   `If-None-Match` returns `304`.
@@ -519,10 +519,24 @@ and preserve the current database first.
    Historical reports from before snapshots use the existing owner check.
    New Finnish imports filter dictionary captions. No bulk deletion or
    reimport runs during this upgrade.
+6. Verify that `theme.js` loads from the app origin before the stylesheet
+   and that a saved light or dark preference survives a cold reload.
+7. For large accounts, deletion revokes access, removes shared links and
+   hides decks before processing books, reviews and cards in batches of
+   up to 24,000 primary rows. This releases the SQLite writer between
+   batches. Deleting a large collection can take longer overall.
+   HTTP 200 confirms completion. HTTP 202 means the learner was signed
+   out but erasure is pending. Check storage and lock errors, correct the
+   fault and restart the updated server. Opening the database resumes
+   committed deletions. Confirm `SELECT count(*) FROM pending_account_deletions;`
+   returns zero and verify removal by the original user ID. Never clear a
+   marker by hand or use an email address to identify a replacement account.
 
 For rollback, stop writes and preserve the failed database for comparison.
 Restore the previous complete build and verified backup together. Reconcile
-any intervening learner writes before reopening. Do not copy a live SQLite
+any intervening learner writes and honor all deletion requests before
+reopening. Keep the service closed if a restore would revive an erased
+account. Do not copy a live SQLite
 file without its outstanding WAL changes.
 
 ## Seeding the cold-start starter decks
