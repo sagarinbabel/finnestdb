@@ -521,14 +521,20 @@ and preserve the current database first.
    reimport runs during this upgrade.
 6. Verify that `theme.js` loads from the app origin before the stylesheet
    and that a saved light or dark preference survives a cold reload.
-7. For large accounts, deletion revokes access, removes shared links and
+7. Preserve `X-Learner-ID` on `DELETE /api/me`. The current browser sends
+   the ID shown at confirmation. Verify that an expired session returns 401
+   and a different signed-in learner returns 409. Neither may erase an
+   account. Older clients without the header lack the owner comparison.
+   Reload older tabs before deleting an account.
+8. For large accounts, deletion revokes access, removes shared links and
    hides decks before processing books, reviews and cards in batches of
    up to 24,000 primary rows. This releases the SQLite writer between
    batches. Deleting a large collection can take longer overall.
-   HTTP 200 confirms completion. HTTP 202 means the learner was signed
-   out but erasure is pending. Check storage and lock errors, correct the
-   fault and restart the updated server. Opening the database resumes
-   committed deletions. Confirm `SELECT count(*) FROM pending_account_deletions;`
+   HTTP 200 with `deleted` confirms completion. HTTP 202 with `deleting`
+   means the learner was signed out but erasure is pending. Check storage
+   and lock errors, correct the fault and restart the updated server.
+   Opening the database resumes committed deletions.
+   Confirm `SELECT count(*) FROM pending_account_deletions;`
    returns zero and verify removal by the original user ID. Never clear a
    marker by hand or use an email address to identify a replacement account.
 

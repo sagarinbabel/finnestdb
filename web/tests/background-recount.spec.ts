@@ -491,6 +491,9 @@ test('a late card in the old language does not replace the one in the language s
 
 test('a double click answers one card, once', async ({ page }) => {
   await stubMe(page);
+  // A font swap between pointer down and up can move the button out
+  // from under both presses. Exercise the real double click on system fonts.
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
   const review = await openReview(page);
 
   await doubleClick(page, '[data-review-answer="good"]');

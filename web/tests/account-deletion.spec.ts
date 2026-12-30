@@ -13,6 +13,7 @@ interface DeleteCapture {
   count: number;
   origin: string;
   referer: string;
+  owner?: string;
 }
 
 // Mocks GET /api/me as a signed-in user and captures DELETE /api/me.
@@ -27,6 +28,7 @@ async function mockMeWithDelete(
     const request = route.request();
     if (request.method() === 'DELETE') {
       capture.count += 1;
+      capture.owner = request.headers()['x-learner-id'];
       capture.origin = request.headers()['origin'] ?? '';
       capture.referer = request.headers()['referer'] ?? '';
       if (deleteStatus === 200 || deleteStatus === 202) {
@@ -45,7 +47,9 @@ async function mockMeWithDelete(
       contentType: 'application/json',
       body: JSON.stringify({
         authenticated: true,
-        user: { id: 1, email: 'alice@example.com', is_admin: false },
+        user: request.headers()['cookie']?.includes('history_view=bob')
+          ? { id: 2, email: 'bob@example.com', is_admin: false }
+          : { id: 1, email: 'alice@example.com', is_admin: false },
         dashboard: { known_count: 0, due_count: 0, new_capacity_today: 0, decks: [] },
         languages: {
           learning: ['FI', 'ET'],
@@ -101,6 +105,8 @@ test.describe('Account deletion', () => {
       `DELETE must carry a same-origin Origin or Referer header (origin=${capture.origin}, referer=${capture.referer})`,
     ).toBe(true);
 
+    expect(capture.owner).toBe('1');
+
     // Success: client state cleared, toast shown, routed to the signed-out
     // landing page.
     await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'anon');
@@ -139,4 +145,94 @@ test('interrupted cleanup signs out without claiming all data is gone', async ({
   await expect(page.locator('#landing-page')).toHaveClass(/active/);
   await expect(page.locator('.toast')).toContainText(/cleanup.*incomplete/i);
   expect(capture.count).toBe(1);
+});
+
+for (const [label, body] of [
+  ['expired signed-out reply', '{"authenticated":false}'],
+  ['malformed receipt', 'not json'],
+  ['wrong status receipt', '{"status":"deleting"}'],
+]) {
+  test(`does not claim deletion for ${label}`, async ({ page }) => {
+    const capture: DeleteCapture = { count: 0, origin: '', referer: '' };
+    await mockMeWithDelete(page, capture);
+    await page.route('**/api/me', async route => {
+      if (route.request().method() === 'DELETE') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body });
+      } else await route.fallback();
+    });
+    await page.goto('/#/languages');
+    await page.locator('#account-delete').click();
+    await page.locator('#dialog-modal-confirm').click();
+    await expect(page.locator('.toast.error')).toBeVisible();
+    await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'user');
+    await expect(page.locator('.toast').filter({ hasText: 'have been deleted' })).toHaveCount(0);
+  });
+}
+
+test('a login replaced while confirming cannot delete its replacement', async ({ page, context, baseURL }) => {
+  const capture: DeleteCapture = { count: 0, origin: '', referer: '' };
+  await context.addCookies([{ name: 'history_view', value: 'alice', url: baseURL! }]);
+  await mockMeWithDelete(page, capture);
+  await page.goto('/#/languages');
+  await page.locator('#account-delete').click();
+  await page.evaluate(() => {
+    document.cookie = 'history_view=bob; Path=/';
+    document.getElementById('dialog-modal-confirm')!.click();
+  });
+  await expect(page.locator('#dialog-modal')).toHaveClass(/hidden/);
+  await page.waitForTimeout(100);
+  expect(capture.count).toBe(0);
+  await expect(page.locator('.toast').filter({ hasText: 'have been deleted' })).toHaveCount(0);
+});
+
+for (const status of [200, 202]) {
+  test(`a genuine ${status} receipt survives server cookie clearance`, async ({ page, context, baseURL }) => {
+    const capture: DeleteCapture = { count: 0, origin: '', referer: '' };
+    await context.addCookies([{ name: 'history_view', value: 'alice', url: baseURL! }]);
+    await mockMeWithDelete(page, capture, status);
+    await page.route('**/api/me', async route => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      await route.fulfill({ status, contentType: 'application/json',
+        headers: { 'Set-Cookie': 'history_view=; Max-Age=0; Path=/' },
+        body: JSON.stringify({ status: status === 200 ? 'deleted' : 'deleting' }) });
+    });
+    await page.goto('/#/languages');
+    await page.evaluate(() => sessionStorage.setItem('finnestdb:lastParse:v1', 'private Alice text'));
+    await page.locator('#account-delete').click();
+    await page.locator('#dialog-modal-confirm').click();
+    await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'anon');
+    expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toBeNull();
+    await expect(page.locator('.toast')).toContainText(status === 200 ? 'have been deleted' : 'cleanup is incomplete');
+  });
+}
+
+test('a replacement login while DELETE is in flight keeps its private view', async ({ page, context, baseURL }) => {
+  const capture: DeleteCapture = { count: 0, origin: '', referer: '' };
+  await context.addCookies([{ name: 'history_view', value: 'alice', url: baseURL! }]);
+  await mockMeWithDelete(page, capture);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let deleting = false;
+  await page.route('**/api/me', async route => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    deleting = true;
+    await held;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"deleted"}' });
+  });
+  await page.goto('/#/languages');
+  await page.locator('#account-delete').click();
+  await page.locator('#dialog-modal-confirm').click();
+  await expect.poll(() => deleting).toBe(true);
+  await context.addCookies([{ name: 'history_view', value: 'bob', url: baseURL! }]);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#nav-user-email')).toHaveText('bob@example.com');
+  await page.evaluate(() => sessionStorage.setItem('finnestdb:lastParse:v1', 'private Bob text'));
+  const deleted = page.waitForResponse(response => response.request().method() === 'DELETE');
+  release();
+  await deleted;
+  // Flush response continuations before checking the replacement's storage.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+  expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toBe('private Bob text');
+  await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'user');
+  await expect(page.locator('.toast').filter({ hasText: 'have been deleted' })).toHaveCount(0);
 });

@@ -1558,6 +1558,10 @@ function resetClientSessionState(): void {
 // confirmation dialog mirrors the vocab delete-all pattern (the strongest
 // destructive-confirm precedent in the app).
 async function handleDeleteAccount(): Promise<void> {
+    const owner = state.user?.id;
+    const session = learnerSession;
+    const login = learnerLogin;
+    if (!owner || !sameLearner(session)) return;
     const email = state.user?.email;
     const confirmed = await showConfirm({
         title:        'Delete your account?',
@@ -1565,7 +1569,7 @@ async function handleDeleteAccount(): Promise<void> {
         confirmLabel: 'Delete my account',
         danger:       true,
     });
-    if (!confirmed) return;
+    if (!confirmed || !sameLearner(session) || state.user?.id !== owner) return;
 
     const button = document.getElementById('account-delete') as HTMLButtonElement | null;
     if (button) button.disabled = true;
@@ -1573,11 +1577,24 @@ async function handleDeleteAccount(): Promise<void> {
         const resp = await fetchWithDeadline('/api/me', {
             method: 'DELETE',
             credentials: 'same-origin',
+            headers: { 'X-Learner-ID': String(owner) },
         });
         if (!resp.ok) throw new Error(await resp.text() || 'Failed to delete account');
-        // Server has deleted the user and invalidated the session cookie -
-        // drop all client state and land on the signed-out landing page.
-        resetClientSessionState();
+        const receipt = await resp.json();
+        if (!((resp.status === 200 && receipt?.status === 'deleted')
+            || (resp.status === 202 && receipt?.status === 'deleting'))) {
+            throw new Error('Account deletion was not confirmed. Reload to check your sign-in.');
+        }
+        // A successful DELETE clears history_view itself. Accept that clearance,
+        // including checkLogin having already signed out, but never reset a
+        // replacement login or its private views on this old request's receipt.
+        const currentLogin = historyView();
+        if (currentLogin !== login && currentLogin !== '') return;
+        if (learnerSession === session && state.user?.id === owner) {
+            resetClientSessionState();
+        } else if (state.user || currentLogin) {
+            return;
+        }
         if (resp.status === 202) {
             showToast('You are signed out. Account cleanup is incomplete. Contact support if you need help.', 'error');
         } else {
@@ -1585,7 +1602,9 @@ async function handleDeleteAccount(): Promise<void> {
         }
         navigate('/');
     } catch (err: any) {
-        showToast(err.message || 'Failed to delete account.', 'error');
+        if (sameLearner(session) && state.user?.id === owner) {
+            showToast(err.message || 'Failed to delete account.', 'error');
+        }
     } finally {
         if (button) button.disabled = false;
     }

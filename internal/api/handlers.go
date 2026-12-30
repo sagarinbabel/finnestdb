@@ -762,6 +762,10 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if auth == nil {
+		if r.Method == http.MethodDelete {
+			http.Error(w, "Authentication required", http.StatusUnauthorized)
+			return
+		}
 		writeJSON(w, http.StatusOK, MeResponse{
 			Authenticated: false,
 			User:          nil,
@@ -771,6 +775,10 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodDelete {
 		if !allowStateChangingRequest(w, r) {
+			return
+		}
+		if owner := r.Header.Get("X-Learner-ID"); owner != "" && owner != strconv.FormatInt(auth.UserID, 10) {
+			http.Error(w, "Sign-in changed. Reload before deleting your account.", http.StatusConflict)
 			return
 		}
 		if err := a.store.DeleteUserCascade(auth.UserID); err != nil {

@@ -157,3 +157,39 @@ func TestDeleteAccountInterruptedAfterRevocation(t *testing.T) {
 		t.Error("original session still authenticated")
 	}
 }
+
+// A confirmation belongs to one learner, even if its tab's cookie expires or
+// another tab replaces it before DELETE arrives.
+func TestDeleteAccountRequiresCurrentConfirmedLearner(t *testing.T) {
+	mux := newTestMux(t, newTestAPI(t))
+	alice := loginAndReturnCookies(t, mux, "confirmed@example.com")
+	bob := loginAndReturnCookies(t, mux, "replacement@example.com")
+	_, me := getMe(t, mux, "?session=1", alice)
+	owner := me["user"].(map[string]any)["id"]
+	for _, tc := range []struct {
+		name    string
+		cookies []*http.Cookie
+		want    int
+	}{
+		{"expired", []*http.Cookie{{Name: "session_token", Value: "expired"}}, http.StatusUnauthorized},
+		{"signed out", nil, http.StatusUnauthorized},
+		{"replacement", bob, http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := requestWithCookies(httptest.NewRequest(http.MethodDelete, "/api/me", nil), tc.cookies)
+			req.Header.Set("Origin", "http://example.com")
+			encoded, _ := json.Marshal(owner)
+			req.Header.Set("X-Learner-ID", string(encoded))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Errorf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+	for _, cookies := range [][]*http.Cookie{alice, bob} {
+		if _, me := getMe(t, mux, "?session=1", cookies); me["authenticated"] != true {
+			t.Errorf("refused deletion removed an account: %v", me)
+		}
+	}
+}

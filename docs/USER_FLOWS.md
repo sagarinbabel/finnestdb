@@ -919,7 +919,10 @@ It opens a danger-styled confirmation dialog spelling out permanence
 known/ignored words are deleted; cannot be undone). Confirming sends
 `DELETE /api/me`, which cascades user data server-side and invalidates
 the session; the client then clears local state and returns to the
-signed-out landing page. For large accounts the server revokes access
+signed-out landing page. Confirmation applies to the learner shown in
+the dialog. If the login changes or expires, check the account and start
+again. Only an explicit deletion receipt confirms success.
+For large accounts the server revokes access
 before it finishes erasing data. If cleanup is interrupted, the learner
 sees a pending deletion message. The server resumes cleanup on restart.
 
