@@ -173,6 +173,70 @@ for (const id of ['et-puhapaev-article', 'et-varjutus-article']) {
   }
 }
 
+// A catalog choice replaces the live upload handler's source, not just the
+// textarea. Both the automatic read and a later submit must send that article.
+for (const active of ['ET', 'FI']) {
+  for (const previous of ['EPUB', 'plain text', 'reset EPUB', 'trusted article']) {
+    test(`catalog replaces ${previous} with active ${active} for Read and resubmit`, async ({ page }) => {
+      await mockSignedInNoDecks(page, active, active === 'ET' ? ['FI', 'ET'] : ['FI']);
+      const id = 'et-varjutus-article';
+      const text = readFileSync(join(__dirname, `../../internal/catalog/data/${id}.txt`), 'utf8').trim();
+      await mockCatalog(page, { id, language: 'et', title: id, text });
+      await mockParse(page);
+      const requests: unknown[] = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/parse') requests.push(request.postDataJSON());
+      });
+      const bookText = 'Kissa juoksee.';
+      await page.route('**/api/import/extract', route => route.fulfill({ json: {
+        text: bookText, filename: 'old-book.epub', book_title: 'Previous book',
+        char_count: bookText.length,
+        chapters: [{ title: 'Old chapter', text: bookText, char_count: bookText.length }],
+      } }));
+      await page.goto('/#/inspect');
+      if (previous.includes('EPUB')) {
+        await page.locator('#inspect-file').setInputFiles({
+          name: 'old-book.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('placeholder'),
+        });
+        await expect(page.locator('#inspect-loaded')).toContainText('Previous book');
+        if (previous === 'reset EPUB') {
+          await page.locator('#inspect-form').evaluate((form: HTMLFormElement) => form.reset());
+          await expect(page.locator('#inspect-loaded')).toBeHidden();
+        }
+      } else if (previous === 'plain text') {
+        await page.locator('#inspect-text').fill(bookText);
+      } else {
+        await page.locator(`#inspect-catalog [data-catalog-id="${id}"]`).click();
+        await expect(page.locator('#results-page')).toHaveClass(/active/);
+        requests.length = 0;
+      }
+
+      await page.goto('/#/dashboard');
+      await page.locator(`#dashboard-catalog [data-catalog-id="${id}"]`).click();
+      await expect.poll(() => requests.length).toBe(1);
+      expect(requests[0]).toEqual({ lang: 'ET', parser: 'custom', text });
+      await expect(page.locator('#results-page')).toHaveClass(/active/);
+      await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#read-text > p')).toHaveText(text.split(/\n\s*\n/));
+      await expect(page.locator('#results-chapter-nav')).toBeHidden();
+
+      await page.goto('/#/inspect');
+      await expect(page.locator('#inspect-text')).toHaveValue(text);
+      await expect(page.locator('#inspect-text')).toBeEnabled();
+      await expect(page.locator('#inspect-loaded')).toBeHidden();
+      await expect(page.locator('#inspect-chapters')).toBeHidden();
+      expect(await page.locator('#inspect-file').evaluate((input: HTMLInputElement) => input.files?.length)).toBe(0);
+      await expect(page.locator('#inspect-lang-warning')).toBeHidden();
+      await page.locator('#inspect-submit').click();
+      await expect.poll(() => requests.length).toBe(2);
+      expect(requests[1]).toEqual({ lang: 'ET', parser: 'custom', text });
+      await expect(page.locator('#results-page')).toHaveClass(/active/);
+      await expect(page.locator('#read-text > p')).toHaveText(text.split(/\n\s*\n/));
+      await expect(page.locator('#results-chapter-nav')).toBeHidden();
+    });
+  }
+}
+
 test('short own Estonian text submits when the warning is below its minimum length', async ({ page }) => {
   await mockSignedInNoDecks(page, 'ET');
   await mockParse(page);

@@ -1729,7 +1729,8 @@ async function pickCatalogText(id) {
         const els = getInspectEls();
         const ta = els?.text ?? null;
         if (els && ta) {
-            clearLoadedEpub(els, true);
+            // Reset the live upload/submit handlers' state and the file input.
+            ta.form?.reset();
             ta.value = data.text;
             trustedTextLanguages.set(ta, { text: data.text, lang });
             ta.dispatchEvent(new Event('input', { bubbles: true }));
