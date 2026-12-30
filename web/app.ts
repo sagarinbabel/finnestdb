@@ -113,6 +113,7 @@ interface AmbiguousSurface {
 }
 
 interface ParseResponse {
+    reading?: ReadingCredit;
     lang:              string;
     parse_id?:         number;
     total_tokens:      number;
@@ -2164,6 +2165,17 @@ function paintCatalogGrid(gridId: string): void {
     });
 }
 
+type ReadingCredit = Pick<CatalogEntry, 'attribution' | 'source_url' | 'license'>;
+
+function readingCredit(entry: ReadingCredit): string {
+    const source = entry.source_url?.startsWith('https://')
+        ? ` <a href="${escapeAttr(entry.source_url)}" target="_blank" rel="noopener noreferrer">Source</a>` : '';
+    const license = entry.license?.includes('CC BY-SA 4.0')
+        ? ' · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>'
+        : entry.license ? ' · ' + escapeHtml(entry.license) : '';
+    return escapeHtml(entry.attribution || '') + source + license;
+}
+
 function renderCatalogCard(e: CatalogEntry, hasKnownForLang: boolean): string {
     const genre = GENRE_LABEL[e.genre] || escapeHtml(e.genre);
     const difficulty = DIFFICULTY_LABEL[e.difficulty] || escapeHtml(e.difficulty);
@@ -2181,13 +2193,13 @@ function renderCatalogCard(e: CatalogEntry, hasKnownForLang: boolean): string {
     return `<div class="catalog-card">
         <div class="catalog-card-head">
             <span class="catalog-tag catalog-tag-genre">${genre}</span>
-            <span class="catalog-tag catalog-tag-difficulty catalog-diff-${escapeHtml(e.difficulty)}">${difficulty}</span>
+            <span class="catalog-tag catalog-tag-difficulty catalog-diff-${escapeHtml(e.difficulty)}">${difficulty}${e.difficulty_review === 'approved' ? '' : ' (estimated)'}</span>
         </div>
         <h4 class="catalog-title">${escapeHtml(e.title)}</h4>
         <p class="catalog-meta">${escapeHtml(String(e.word_count))} words${author}</p>
         ${fit}
         <button type="button" class="btn btn-primary btn-sm catalog-load" data-catalog-id="${escapeHtml(e.id)}">Read this text</button>
-        ${e.attribution ? `<p class="catalog-attribution">${escapeHtml(e.attribution)}</p>` : ''}
+        <p class="catalog-attribution">${readingCredit(e)}</p>
     </div>`;
 }
 
@@ -2198,6 +2210,7 @@ function renderCatalogCard(e: CatalogEntry, hasKnownForLang: boolean): string {
 // the textarea and there was no obvious next step (USER_FLOWS §"catalog").
 async function pickCatalogText(id: string): Promise<void> {
     if (!id) return;
+    const session = learnerSession;
     const meta = state.catalog?.entries.find(e => e.id === id);
     try {
         const resp = await fetchWithDeadline(`/api/catalog/${encodeURIComponent(id)}/text`, { credentials: 'same-origin' });
@@ -2206,10 +2219,12 @@ async function pickCatalogText(id: string): Promise<void> {
             return;
         }
         const data = await resp.json() as { language: string; text: string };
+        if (!sameLearner(session)) return;
         const lang = (data.language || meta?.language || 'fi').toUpperCase();
         if (lang !== state.activeLanguage && state.learningLanguages.includes(lang)) {
             await setActiveLanguage(lang);
         }
+        if (!sameLearner(session)) return;
         navigate('/inspect');
         // Populate after navigation so the inspect page exists in the DOM. The
         // text stays in the textarea state so the learner can edit and re-parse
@@ -2222,7 +2237,7 @@ async function pickCatalogText(id: string): Promise<void> {
             ta.dispatchEvent(new Event('input', { bubbles: true }));
             // Open the text like a book: parse now and land on the Read tab
             // (forced below), instead of leaving the learner at the textarea.
-            await runParse(els, 'custom', 'inspect', 'inspect-submit');
+            await runParse(els, 'custom', 'inspect', 'inspect-submit', meta);
             if (state.currentResults) switchResultsTab('read');
         }
     } catch {
@@ -5876,6 +5891,7 @@ async function runParse(
     parserMode: ParserMode,
     context: ResultsContext,
     activeBtnId: string,
+    credit?: ReadingCredit,
 ): Promise<void> {
     const session = learnerSession;
     // EPUB scope is per-form: only THIS form's loaded book contributes to
@@ -5950,6 +5966,10 @@ async function runParse(
         }
         const data: ParseResponse = await resp.json();
         if (!sameLearner(session)) return;
+        if (credit) {
+            const { attribution, source_url, license } = credit;
+            data.reading = { attribution, source_url, license };
+        }
         state.currentSourceText = text;
         setResultsBook(data, epub);
         persistLastParse(data, preview, parserMode, context);
@@ -7329,6 +7349,9 @@ function showResults(
     const coverage = computeCoverageScore(data);
 
     document.body.dataset.resultsContext = context;
+    const credit = document.getElementById('reading-credit')!;
+    credit.classList.toggle('hidden', !data.reading);
+    credit.innerHTML = data.reading ? readingCredit(data.reading) : '';
 
     document.getElementById('results-title')!.textContent = context === 'deck'
         ? `${preview} (${langName})`

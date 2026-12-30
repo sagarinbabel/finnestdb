@@ -146,3 +146,28 @@ func TestCoverageNeedsTheFormAndMeaning(t *testing.T) {
 		}
 	}
 }
+func TestReadingSelectionAcrossLanguagesAndGenres(t *testing.T) {
+	seen := map[string]bool{}
+	counts := map[string]int{}
+	for _, e := range Entries() {
+		text, err := os.ReadFile("data/" + e.Fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[string(text)] || seen[e.ID] || len(text) == 0 {
+			t.Errorf("%s is empty or duplicated", e.ID)
+		}
+		seen[string(text)], seen[e.ID] = true, true
+		if e.Attribution == "" || e.SourceURL == "" {
+			t.Errorf("%s has no source or attribution", e.ID)
+		}
+		counts[e.Language+"/"+string(e.Genre)]++
+	}
+	for _, lang := range []string{"fi", "et"} {
+		for _, genre := range []string{"article", "poem", "story"} {
+			if counts[lang+"/"+genre] < 6 {
+				t.Errorf("%s %s has only %d readings, need at least six", lang, genre, counts[lang+"/"+genre])
+			}
+		}
+	}
+}
