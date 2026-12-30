@@ -17,14 +17,15 @@ import (
 // GetNextReviewCard picks a card first and only then looks up its example
 // sentence and deck title. The old... functions below are the query as it was
 // before that change, kept as the reference: the learner must get the same card,
-// with the same fields, in the same order.
+// with the same fields, in the same order. Both queries enforce the corrected
+// deck-language boundary, including when no language filter is supplied.
 
 func oldNextReviewCardQuery(userID int64, deckID *int64, lang string, remainingNewCards int) (string, []any) {
 	deckFilter, deckOccurrenceFilter, newCardFilter, langFilter := "", "", "", ""
 	if deckID != nil {
 		deckFilter = ` AND EXISTS (
-			SELECT 1 FROM occurrence o
-			WHERE o.deck_id = ? AND o.lemma = c.lemma AND o.pos = c.pos
+			SELECT 1 FROM occurrence o JOIN decks d ON d.id = o.deck_id
+			WHERE o.deck_id = ? AND d.lang = c.lang AND o.lemma = c.lemma AND o.pos = c.pos
 			  AND ` + occurrenceSurfaceNormExpr("o") + ` = c.surface_norm
 		)`
 		deckOccurrenceFilter = ` AND o.deck_id = ?`

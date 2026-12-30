@@ -4930,7 +4930,7 @@ async function selectChapter(idx) {
     const cached = state.epubChapterCache.get(idx);
     if (cached) {
         const preview = idx === -1 ? epub.bookTitle : epub.chapters[idx].title;
-        showResults(cached, preview, state.currentParserMode, state.currentContext, readText);
+        showResults(cached, preview, state.currentParserMode, state.currentContext, readText, true);
         return;
     }
     const lang = state.currentResults?.lang || 'FI';
@@ -4952,7 +4952,7 @@ async function selectChapter(idx) {
             return;
         state.epubChapterCache.set(idx, data);
         const preview = idx === -1 ? epub.bookTitle : epub.chapters[idx].title;
-        showResults(data, preview, state.currentParserMode, state.currentContext, readText);
+        showResults(data, preview, state.currentParserMode, state.currentContext, readText, true);
     }
     catch (err) {
         if (!sameLearner(session))
@@ -4974,12 +4974,15 @@ function afterNextPaint() {
 // whole-book entry. lang and parser_duration_ms come from the parent response
 // since the chapter's words were produced inside the same parse call.
 function synthesizeChapterResponse(parent, chapter) {
+    const surfaces = new Set(chapter.words.flatMap(word => (word.forms?.length ? word.forms : [word.lemma])
+        .map(form => form.trim().toLowerCase())));
     return {
         lang: parent.lang,
         // No parse_id: chapters are derived data inside a non-persisted parse.
         total_tokens: chapter.token_count,
         parse_duration_ms: parent.parse_duration_ms,
         words: chapter.words,
+        ambiguous_surfaces: parent.ambiguous_surfaces?.filter(amb => surfaces.has(amb.surface.trim().toLowerCase())),
     };
 }
 // A slow extraction and a local file read may finish in either order. The
@@ -6704,7 +6707,7 @@ function quotedTitle(textPreview, lang) {
 }
 // readText is what the Read view shows when that is only a part of the text.
 // Saving and feedback always use the whole of state.currentSourceText.
-function showResults(data, textPreview, parserMode, context, readText = state.currentSourceText) {
+function showResults(data, textPreview, parserMode, context, readText = state.currentSourceText, keepBookState = false) {
     const langName = data.lang === 'FI' ? 'Finnish' : 'Estonian';
     const preview = textPreview.replace(/\s+/g, ' ').trim();
     const uniqueLemmas = uniqueLemmaCount(data.words);
@@ -6753,7 +6756,7 @@ function showResults(data, textPreview, parserMode, context, readText = state.cu
     coverageValue.textContent = `${coverage.score}%`;
     document.getElementById('results-stats').textContent =
         `${uniqueLemmas} unique lemmas · ${data.total_tokens} tokens · `
-            + `${coverage.definedRows}/${uniqueLemmas} with definitions`;
+            + `${uniqueLemmaCount(data.words.filter(word => Boolean(word.gloss)))}/${uniqueLemmas} with definitions`;
     state.currentResults = data;
     state.currentContext = context;
     state.currentParserMode = parserMode;
@@ -6761,23 +6764,30 @@ function showResults(data, textPreview, parserMode, context, readText = state.cu
     state.currentReadText = readText;
     state.currentSort = { key: 'tokens', dir: 'desc' };
     state.currentPOSFilter = 'all';
-    state.currentLemmaStates.clear();
-    state.pendingLemmaStates.clear();
-    for (const word of data.words) {
-        if (word.learning_state) {
-            recordWordState(data.lang, word.lemma, word.pos, wordSurface(word), word.learning_state);
+    // Chapters share the book's live state. Cached parser evidence must not
+    // overwrite a learner's later known/unknown or study-meaning choice.
+    if (!keepBookState) {
+        state.currentLemmaStates.clear();
+        state.pendingLemmaStates.clear();
+        state.selectedSenses.clear();
+        state.ambiguityKnownPending.clear();
+        const learningData = state.resultsEpub ? state.epubChapterCache.get(-1) || data : data;
+        for (const word of learningData.words) {
+            if (word.learning_state) {
+                recordWordState(data.lang, word.lemma, word.pos, wordSurface(word), word.learning_state);
+            }
+        }
+        for (const amb of learningData.ambiguous_surfaces || []) {
+            for (const item of amb.known || []) {
+                recordWordState(data.lang, item.lemma, item.pos, amb.surface, item.status);
+            }
         }
     }
-    // Reset and hydrate Multiple-possible-meanings state for this parse.
+    // Only the displayed chapter's ambiguity metadata belongs in this view.
     state.ambiguityBySurface.clear();
     state.ambiguityExpanded.clear();
-    state.selectedSenses.clear();
-    state.ambiguityKnownPending.clear();
     for (const amb of data.ambiguous_surfaces || []) {
         state.ambiguityBySurface.set(amb.surface, amb);
-        for (const item of amb.known || []) {
-            recordWordState(data.lang, item.lemma, item.pos, amb.surface, item.status);
-        }
     }
     // Surface → WordEntry index for the Read view's token coloring + popover.
     state.formIndex = buildFormIndex(data);

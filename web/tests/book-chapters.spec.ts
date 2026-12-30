@@ -221,11 +221,94 @@ test('a restored chapter uses the current known words from the whole book lookup
   await choose(page, 2);
   await expect(page.locator('#results-title')).toContainText('Dog');
   await page.route('**/api/lemma-states', route => route.fulfill({ json: {
-    states: [{ lemma: 'koira', pos: 'NOUN', status: 'known' }],
+    states: [
+      { lemma: 'koira', pos: 'NOUN', status: 'known' },
+      { lemma: 'kissa', pos: 'NOUN', status: 'known' },
+    ],
   } }));
   await page.reload();
   await expectRead(page, 'Dog', ['Dog', 'Koira haukkuu.']);
   await expect(page.locator('#read-text .read-token', { hasText: 'Koira' })).toHaveClass(/is-known/);
+  await choose(page, 0);
+  await expectRead(page, 'Cat', ['Kissa juoksee.']);
+  await expect(page.locator('#read-text .read-token', { hasText: 'Kissa' })).toHaveClass(/is-known/);
+});
+
+test('chapter switches keep exact known forms and explicit meanings until a new parse', async ({ page }) => {
+  const sent = await openBook(page);
+  await page.goto('/#/inspect');
+  await page.locator('.loaded-clear').click();
+  const parts = [{ title: 'Cats', text: 'Kissa kissan kuusi.' }, { title: 'Dog', text: 'Koira.' }];
+  const text = parts.map(part => part.text).join('\n\n');
+  const words = [
+    { lemma: 'kissa', pos: 'NOUN', forms: ['Kissa'], count: 1, gloss: 'cat' },
+    { lemma: 'kissa', pos: 'NOUN', forms: ['kissan'], count: 1, gloss: 'cat' },
+    { lemma: 'kuusi', pos: 'NUM', forms: ['kuusi'], count: 1, gloss: 'six' },
+    { lemma: 'koira', pos: 'NOUN', forms: ['Koira'], count: 1, gloss: 'dog' },
+  ];
+  await page.route('**/api/import/extract', route => route.fulfill({ json: {
+    text, char_count: text.length, book_title: 'Animals',
+    chapters: parts.map(part => ({ ...part, char_count: part.text.length })),
+  } }));
+  await page.route('**/api/parse', route => route.fulfill({ json: route.request().postDataJSON().text
+    ? { lang: 'FI', total_tokens: 1, parse_duration_ms: 1, words: rows([['kuusi', 'NUM', 'kuusi']]) }
+    : {
+      lang: 'FI', total_tokens: 4, parse_duration_ms: 1, words,
+      chapters: parts.map((part, idx) => ({
+        ...part, token_count: idx ? 1 : 3, words: idx ? words.slice(3) : words.slice(0, 3),
+      })),
+      ambiguous_surfaces: [{ surface: 'kuusi', example: parts[0].text, candidates: [
+        { lemma: 'kuusi', pos: 'NUM', gloss: 'six', source: 'dict' },
+        { lemma: 'kuusi', pos: 'NOUN', gloss: 'spruce', source: 'fst' },
+      ] }],
+    },
+  }));
+  await page.route('**/api/lemma-state', route => route.fulfill({ json: { status: 'known' } }));
+  await page.locator('#inspect-file').setInputFiles({
+    name: 'animals.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('book'),
+  });
+  await expect(page.locator('.loaded-filename').first()).toHaveText('Animals');
+  await page.locator('#inspect-submit').click();
+  await page.locator('#results-tab-words').click();
+  await page.locator('.word-pill-known[data-surface="kissan"]').click();
+  await expect(page.locator('.word-pill-known[data-surface="kissan"]')).toHaveClass(/is-active/);
+  await page.locator('.ambiguity-chip').click();
+  await page.locator('.ambiguity-candidate', { hasText: 'spruce' }).getByRole('button', { name: 'Study this meaning' }).click();
+
+  for (const idx of [0, -1]) {
+    await choose(page, idx);
+    await expect(page.locator('#results-title')).toContainText(idx === 0 ? 'Cats' : 'Animals');
+    await expect(page.locator('.word-pill-known[data-surface="kissan"]')).toHaveClass(/is-active/);
+    await expect(page.locator('.word-pill-known[data-surface="Kissa"]')).not.toHaveClass(/is-active/);
+    await expect(page.locator('.ambiguity-chip')).toHaveCount(1);
+    if (!await page.locator('.ambiguity-panel').isVisible()) await page.locator('.ambiguity-chip').click();
+    await expect(page.locator('.ambiguity-candidate', { hasText: 'spruce' })).toContainText('Selected to study');
+    await expect(page.locator('#results-stats')).toContainText(idx === 0 ? '2/2 with definitions' : '3/3 with definitions');
+    await page.locator('#results-tab-read').click();
+    await expect(page.locator('#read-text [data-read-surface="kissan"]').first()).toHaveClass(/is-known/);
+    await expect(page.locator('#read-text [data-read-surface="Kissa"]').first()).toHaveClass(/is-new/);
+  }
+  await choose(page, 1);
+  await expect(page.locator('#results-title')).toContainText('Dog');
+  await expect(page.locator('.ambiguity-chip')).toHaveCount(0);
+  await choose(page, -1);
+  await expect(page.locator('#results-title')).toContainText('Animals');
+  await page.locator('#results-save-toggle').click();
+  await page.locator('#results-deck-title').fill('Animals');
+  await page.locator('#results-save-submit').click();
+  await expect.poll(() => sent.decks.length).toBe(1);
+  expect(sent.decks[0].selected_senses).toEqual([{ surface: 'kuusi', lemma: 'kuusi', pos: 'NOUN' }]);
+  await expect(page.locator('#decks-page')).toHaveClass(/active/);
+
+  await page.goto('/#/inspect');
+  await page.locator('.loaded-clear').click();
+  await page.locator('#inspect-text').fill('kuusi');
+  await page.locator('#inspect-submit').click();
+  await page.locator('#results-save-toggle').click();
+  await page.locator('#results-deck-title').fill('New text');
+  await page.locator('#results-save-submit').click();
+  await expect.poll(() => sent.decks.length).toBe(2);
+  expect(sent.decks[1].selected_senses).toEqual([]);
 });
 
 test('a source-only fallback cannot reparse another learner’s book on reload', async ({ page }) => {
