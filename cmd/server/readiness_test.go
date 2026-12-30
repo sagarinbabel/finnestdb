@@ -2,8 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -121,5 +124,32 @@ func withSQLite(t *testing.T, path string, sqlText string) {
 	defer db.Close()
 	if _, err := db.Exec(sqlText); err != nil {
 		t.Fatalf("seed sqlite: %v", err)
+	}
+}
+
+// The deployed service can recover from a crash, but restarting with a
+// missing dictionary just repeats the same failure and disk work.
+func TestReadinessFailureStopsSystemdRestarts(t *testing.T) {
+	if path := os.Getenv("FINNEST_TEST_MISSING_DB"); path != "" {
+		flag.CommandLine = flag.NewFlagSet("server", flag.ExitOnError)
+		os.Args = []string{"server", "-db", path}
+		main()
+		return
+	}
+	t.Setenv(appEnvVar, "production")
+	t.Setenv(allowDegradedDBEnvVar, "")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestReadinessFailureStopsSystemdRestarts$")
+	cmd.Env = append(os.Environ(), "FINNEST_TEST_MISSING_DB="+filepath.Join(t.TempDir(), "missing.db"))
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "Production DB readiness check failed") {
+		t.Fatalf("expected startup refusal, got %v: %s", err, out)
+	}
+	service, err := os.ReadFile("../../deploy/finnestdb.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := cmd.ProcessState.ExitCode()
+	if code <= 1 || !strings.Contains(string(service), "\nRestartPreventExitStatus="+strconv.Itoa(code)+"\n") {
+		t.Errorf("readiness exit %d must be distinct from crashes and excluded from restart", code)
 	}
 }

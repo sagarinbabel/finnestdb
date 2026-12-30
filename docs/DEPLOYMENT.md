@@ -31,6 +31,7 @@ internet ── Caddy (TLS, edge body cap, security headers)
   (7 daily + 4 weekly) budget roughly 12× the compressed backup size. Check
   with `du -sh finnestdb.db` and one trial run of `scripts/backup-db.sh`.
 - `sqlite3` CLI (used by the backup script's online `.backup`).
+- Caddy 2.8 or newer for strict proxy-chain handling.
 - Build toolchain (Go ≥ 1.25.12 and Rust stable) on the host, or build the
   artifacts elsewhere on a matching platform and copy them.
 - Go **1.25.12 or newer is a security requirement**, not a preference - older
@@ -167,9 +168,23 @@ The app trusts `X-Forwarded-For` only when the TCP peer is loopback/private
 - **App exposed directly with the flag set** → clients can spoof
   `X-Forwarded-For` and rotate rate-limit keys.
 
-The shipped configuration (loopback bind + same-host Caddy + flag set) avoids
-both. If the proxy moves to another host, keep the flag set and firewall the
-app port to the proxy host only.
+Keep the loopback bind and same-host Caddy. If the proxy moves to another
+host, firewall the app port to that proxy host only.
+
+With the shipped Caddyfile, leave `FINNEST_TRUSTED_PROXIES` unset for direct
+clients. Caddy uses the connecting address and ignores supplied client IPs.
+For an upstream edge, set this variable **on the Caddy service** to the
+provider's current space-separated IPv4 and IPv6 CIDRs. Use only the ranges
+that can forward traffic to this host. Never trust all addresses. Require
+the edge to overwrite `X-Forwarded-For` or append the real connecting IP.
+Keep the firewall and CIDR list in sync.
+
+[Caddy's strict mode](https://caddyserver.com/docs/caddyfile/options#trusted-proxies-strict)
+checks the chain from the right. Caddy passes just the selected client IP
+to Go and drops `X-Real-IP`. Validate with the same environment as the
+service. Restart Caddy after changing its service environment. In staging,
+confirm two clients behind the edge get distinct rate-limit keys and an
+untrusted client's supplied headers cannot change its key.
 
 ## TLS and reverse proxy
 
@@ -254,7 +269,13 @@ systemctl daemon-reload
 systemctl enable --now finnestdb finnestdb-backup.timer finnestdb-purge.timer
 ```
 
-- `finnestdb.service` - the app, `Restart=always`, loopback bind.
+- `finnestdb.service` binds to loopback and restarts after crashes. A failed
+  production dictionary check exits with status 78. The unit's
+  [restart exception](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#RestartPreventExitStatus=)
+  leaves the service failed. Read `journalctl -u finnestdb`, check the file,
+  permissions and both language counts, then run `systemctl start finnestdb`
+  after fixing the cause. Install the updated unit and reload systemd when
+  upgrading an existing deployment.
 - `finnestdb-backup.timer` - nightly 03:15 UTC online backup with rotation.
 - `finnestdb-purge.timer` - daily 04:00 UTC retention purge
   (`parse_sessions.source_text` older than 30 days), per the privacy policy in
@@ -265,6 +286,10 @@ systemctl enable --now finnestdb finnestdb-backup.timer finnestdb-purge.timer
 `scripts/backup-db.sh` uses SQLite's online `.backup` (safe against a live
 WAL database - never `cp` the raw file while the server runs), integrity-checks
 the copy before rotating anything out, gzips, and keeps 7 daily + 4 weekly.
+Each tier publishes a completed archive by renaming a hidden file in the
+same directory. Restore only from `finnestdb-*.db.gz`. After a hard kill,
+check the service is stopped before cleaning up hidden staging files, which
+can contain an uncompressed database. Check free disk space before retrying.
 
 **Restore drill** (run it once before launch, not during your first incident):
 
@@ -299,9 +324,10 @@ any input caps.
 
 ### Slow book transfers
 
-For signed-in learners, file import, Inspect, saving or opening a deck and
-parser feedback renew the 15 s read and 30 s write deadlines for each 64 KiB
-of progress. The first response piece gets a fresh write deadline after the
+For signed-in learners, file import, Inspect, saving or opening a deck,
+parser feedback and known-word lists (`GET`, `POST`, `PUT` on
+`/api/known-words`) renew the 15 s read and 30 s write deadlines for each
+64 KiB of progress. The first response piece gets a fresh write deadline after the
 upload and processing. The transfer deadlines stop extending after 6 minutes.
 At most 3 requests per account and 16 in all get these extensions. Overflow
 requests, visitors and other routes keep the normal limits. Input size caps
@@ -372,6 +398,10 @@ go build -o bin/loadtest ./cmd/loadtest
   output. Rejected-request rate-limit logs are in the same stream for abuse
   review.
 
+- **SQLite contention**: watch `journalctl -u finnestdb -g 'database is locked'`
+  for `SQLITE_BUSY` and `SQLITE_LOCKED`. The store records the operation and
+  numeric SQLite code without SQL, arguments or learner text. Correlate
+  bursts with long writers and backup or import activity before retrying.
 - **Access and capacity alerts**: alert from the Caddy JSON access log when
   5xx responses exceed 2% for five minutes, parse p95 exceeds five seconds for
   ten minutes, or 429/503 responses remain elevated. Alert from host monitoring

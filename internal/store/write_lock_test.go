@@ -1,12 +1,18 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mattn/go-sqlite3"
 )
 
 // These tests cover what happens when several connections want the database at
@@ -314,5 +320,74 @@ func TestSessionRenewalIsRareButKeepsActiveLearnersSignedIn(t *testing.T) {
 	}
 	if after := sessionExpiry(t, db, token); !after.Equal(before) {
 		t.Errorf("a zero window moved the expiry from %v to %v", before, after)
+	}
+}
+
+// Operators need to distinguish failed writes under contention without
+// exposing the SQL, its arguments or any learner-specific identifiers.
+func TestWriteLockLoggedWithoutLearnerData(t *testing.T) {
+	db := lockTestDB(t, "wal")
+	user, _ := signedInUser(t, db, "private@example.test", time.Now().Add(testSessionWindow))
+	writer, err := db.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	// The second connection stays in the pool and fails fast on contention.
+	if _, err := db.db.Exec("PRAGMA busy_timeout = 1"); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&output)
+	for _, write := range []func() error{
+		func() error { return db.MarkLemmaKnown(user, "FI", "secret", "NOUN") },
+		func() error { return db.SetUserPassword(user, "secret") },
+	} {
+		output.Reset()
+		err := write()
+		var sqlErr sqlite3.Error
+		if !errors.As(err, &sqlErr) || sqlErr.Code != sqlite3.ErrBusy {
+			t.Fatalf("expected SQLite busy, got %v", err)
+		}
+		got := output.String()
+		if !strings.Contains(got, "database is locked") || !strings.Contains(got, "SQLITE_BUSY") ||
+			strings.Contains(got, "secret") || strings.Contains(got, "private") || strings.Contains(got, "UPDATE") {
+			t.Errorf("expected safe SQLite busy log, got %q", got)
+		}
+	}
+}
+
+// A read cursor on the same connection can prevent a schema change. SQLite
+// reports LOCKED here, which the busy timeout cannot fix.
+func TestTableLockLoggedWithoutSQL(t *testing.T) {
+	db := lockTestDB(t, "wal")
+	conn, err := db.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx := context.Background()
+	if _, err := conn.ExecContext(ctx, "CREATE TABLE private_name AS SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := conn.QueryContext(ctx, "SELECT * FROM private_name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		t.Fatal("expected an open cursor")
+	}
+	var output bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&output)
+	_, err = conn.ExecContext(ctx, "DROP TABLE private_name")
+	var sqlErr sqlite3.Error
+	if !errors.As(err, &sqlErr) || sqlErr.Code != sqlite3.ErrLocked {
+		t.Fatalf("expected SQLite locked, got %v", err)
+	}
+	if got := output.String(); !strings.Contains(got, "SQLITE_LOCKED") || strings.Contains(got, "private_name") {
+		t.Errorf("expected safe SQLite locked log, got %q", got)
 	}
 }

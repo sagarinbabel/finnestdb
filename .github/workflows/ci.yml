@@ -13,9 +13,7 @@ concurrency:
 
 jobs:
   # ── Go unit tests ────────────────────────────────────────────────────────
-  # Covers internal/api, internal/store, and every other internal package.
-  # cmd/server's tests would require the full dictionary import, so they
-  # stay out of CI; the same applies to anything that needs finnestdb.db.
+  # Server startup tests build their own temporary dictionaries.
   unit-tests:
     name: Unit tests (Go)
     runs-on: ubuntu-latest
@@ -42,6 +40,9 @@ jobs:
       - name: Build Rust parser
         run: cd parser && cargo build --release
 
+      - name: Test Rust parser
+        run: cd parser && cargo test --locked --release
+
       - name: Run Go tests
         # libparser.so is a Rust cdylib; cgo links against -lparser at build
         # time but the dynamic loader needs it on LD_LIBRARY_PATH to find
@@ -49,7 +50,7 @@ jobs:
         # libparser.dylib via the build directory path automatically.
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/parser/target/release
-        run: go test ./internal/...
+        run: go test ./internal/... ./cmd/server
 
   # ── Lint ─────────────────────────────────────────────────────────────────
   # Static analysis only - no test execution. Fast feedback for obvious

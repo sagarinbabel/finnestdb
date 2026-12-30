@@ -35,7 +35,9 @@ func main() {
 	}
 	dbReady, err := requireProductionDBReady(*dbPath)
 	if err != nil {
-		log.Fatalf("Production DB readiness check failed: %v", err)
+		// EX_CONFIG matches RestartPreventExitStatus in the service unit.
+		log.Printf("Production DB readiness check failed: %v", err)
+		os.Exit(78)
 	}
 
 	// Initialize database

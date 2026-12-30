@@ -33,7 +33,7 @@ var storeDriver = &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn)
 }}
 
 func init() {
-	sql.Register("finnest-sqlite3", storeDriver)
+	sql.Register("finnest-sqlite3", lockLogDriver{})
 }
 
 type DB struct {
