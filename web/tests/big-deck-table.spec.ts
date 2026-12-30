@@ -24,11 +24,11 @@ function makeWords(prefix: string, total = WORDS): Word[] {
 }
 
 const words = makeWords('sana');
-// The same word on an early and on a late row.
+// A second spelling of the same lemma arrives in a later slice.
 words[LATE].lemma = words[4].lemma;
 // Higher than the others, so the table's full height cannot be guessed exactly.
 words[LATE + 1].gloss = 'a long meaning '.repeat(40);
-const lemmas = (list: Word[]) => list.map((w) => w.lemma);
+const labels = (list: Word[]) => list.map(w => w.forms[0] === w.lemma ? w.lemma : w.forms[0] + " → " + w.lemma);
 const byLemma = [...words].sort((a, b) => (a.lemma < b.lemma ? -1 : a.lemma > b.lemma ? 1 : b.count - a.count));
 
 const ok = (route: Route, body: unknown = {}) =>
@@ -112,7 +112,7 @@ const filterBy = (page: Page, pos: string) => page.locator(`.pos-filter-chip[dat
 test('opening shows the first rows at once, then adds a slice per frame', async ({ page }) => {
   await start(page);
   await openDeck(page);
-  await expectFirstRowsOnly(page, lemmas(words));
+  await expectFirstRowsOnly(page, labels(words));
   const early = await place(page);
 
   // One slice at a time: more in one go would freeze the page again.
@@ -123,7 +123,7 @@ test('opening shows the first rows at once, then adds a slice per frame', async 
     expect(after - before).toBeLessThanOrEqual(300);
     before = after;
   }
-  await expectFinished(page, lemmas(words));
+  await expectFinished(page, labels(words));
 
   // The scrollbar had about its final length from the start.
   const final = await place(page);
@@ -137,21 +137,21 @@ test('sorting and filtering while rows are still arriving', async ({ page }) => 
   await oneFrame(page);
 
   await sortBy(page, 'lemma');
-  await expectFirstRowsOnly(page, lemmas(byLemma));
+  await expectFirstRowsOnly(page, labels(byLemma));
   await oneFrame(page);
   // Twice quickly, with slices of the older orders still due.
   await sortBy(page, 'tokens');
   await sortBy(page, 'lemma');
-  await expectFirstRowsOnly(page, lemmas(byLemma));
-  await expectFinished(page, lemmas(byLemma));
+  await expectFirstRowsOnly(page, labels(byLemma));
+  await expectFinished(page, labels(byLemma));
 
   await page.evaluate(() => { (window as any).letFrames(false); });
   await filterBy(page, 'VERB');
   await oneFrame(page);
   await filterBy(page, 'NOUN');
-  await expectFinished(page, lemmas(byLemma.filter((w) => w.pos === 'NOUN')));
+  await expectFinished(page, labels(byLemma.filter((w) => w.pos === 'NOUN')));
   await filterBy(page, 'all');
-  await expectFinished(page, lemmas(byLemma));
+  await expectFinished(page, labels(byLemma));
 });
 
 test('another deck, leaving, and a lost connection while rows are still arriving', async ({ page }) => {
@@ -159,7 +159,7 @@ test('another deck, leaving, and a lost connection while rows are still arriving
   await openDeck(page);
   await oneFrame(page);
   await openDeck(page, 2);
-  await expectFinished(page, lemmas(makeWords('muu', 700)));
+  await expectFinished(page, labels(makeWords('muu', 700)));
 
   // Away and back.
   await page.evaluate(() => { (window as any).letFrames(false); });
@@ -167,7 +167,7 @@ test('another deck, leaving, and a lost connection while rows are still arriving
   await page.goto('/#/history');
   await oneFrame(page);
   await openDeck(page);
-  await expectFinished(page, lemmas(words));
+  await expectFinished(page, labels(words));
 
   // The next deck never comes: no rows of the last one, no empty space.
   await page.evaluate(() => { (window as any).letFrames(false); });
@@ -177,15 +177,15 @@ test('another deck, leaving, and a lost connection while rows are still arriving
   await expectFinished(page, []);
 });
 
-test('a mark reaches the row of that word that is built later', async ({ page }) => {
+test('a mark stays on its form when a later row shares its lemma', async ({ page }) => {
   await start(page);
   await openDeck(page);
   const pills = page.locator(`#word-table-body .word-pill-known[data-lemma="${words[4].lemma}"]`);
   await expect(pills).toHaveCount(1);
   await pills.click();
   await expect(pills).toHaveText('Known');
-  await expectFinished(page, lemmas(words));
-  await expect(pills).toHaveText(['Known', 'Known']);
+  await expectFinished(page, labels(words));
+  await expect(pills).toHaveText(['Known', 'Unknown']);
 
   // A refused save leaves both rows as they were.
   await page.evaluate(() => { (window as any).letFrames(false); });
@@ -195,8 +195,8 @@ test('a mark reaches the row of that word that is built later', async ({ page })
   await page.waitForTimeout(450); // for 0.4 s the page takes a second click on a word for half of a double click
   await pills.first().click();
   await expect(page.locator('.toast.error')).toBeVisible();
-  await expectFinished(page, lemmas(words));
-  await expect(pills).toHaveText(['Known', 'Known']);
+  await expectFinished(page, labels(words));
+  await expect(pills).toHaveText(['Known', 'Unknown']);
   await expect(pills.last()).toBeEnabled();
 });
 
@@ -205,7 +205,7 @@ test('buttons on rows that came late work, and an open example stays open', asyn
   await openDeck(page);
   const row = (i: number) => page.locator('#word-table-body tr.word-row').nth(i);
   await row(2).locator('.example-toggle').click();
-  await expectFinished(page, lemmas(words));
+  await expectFinished(page, labels(words));
   await expect(row(2).locator('.example-text')).toHaveText(words[2].example_sentence);
   await expect(row(2).locator('.example-text')).toBeVisible();
 
@@ -224,7 +224,7 @@ test('an ended session discards private rows and pending slices cannot bring the
   await page.locator('#inspect-text').fill('sana');
   await page.getByRole('button', { name: 'Parse text' }).click();
   await page.locator('#results-tab-words').click();
-  await expectFirstRowsOnly(page, lemmas(words));
+  await expectFirstRowsOnly(page, labels(words));
 
   // The recount after this mark finds the learner signed out. It may wait until a
   // page that shows counts is opened.
@@ -247,7 +247,7 @@ for (const [need, event] of [
   test(`every row is there at once for ${need}`, async ({ page }) => {
     await start(page);
     await openDeck(page);
-    await expectFirstRowsOnly(page, lemmas(words));
+    await expectFirstRowsOnly(page, labels(words));
     if (event === 'copy') await page.keyboard.press('ControlOrMeta+a');
     const { rows, selected } = await page.evaluate((name) => {
       window.dispatchEvent(new Event(name));
@@ -255,7 +255,7 @@ for (const [need, event] of [
     }, event);
     expect(rows).toBe(WORDS);
     if (event === 'copy') expect(selected).toContain(words[WORDS - 1].gloss);
-    await expectFinished(page, lemmas(words));
+    await expectFinished(page, labels(words));
   });
 }
 
@@ -263,7 +263,7 @@ test('going to the end while rows are still arriving ends on the last row', asyn
   await start(page);
   await openDeck(page);
   await box(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expectFinished(page, lemmas(words));
+  await expectFinished(page, labels(words));
   expect((await place(page)).toEnd).toBeLessThan(2);
   await expect(page.locator('#word-table-body tr').last()).toBeInViewport();
 });
@@ -282,7 +282,7 @@ test('resting on the empty space brings the rows without waiting for every slice
 test('sorting far down keeps the place, with rows on the screen', async ({ page }) => {
   await start(page);
   await openDeck(page);
-  await expectFinished(page, lemmas(words));
+  await expectFinished(page, labels(words));
   await page.evaluate(() => { (window as any).letFrames(false); });
   await box(page).evaluate((el) => { el.scrollTop = el.scrollHeight / 2; });
   const { top } = await place(page);
@@ -291,7 +291,7 @@ test('sorting far down keeps the place, with rows on the screen', async ({ page 
   expect((await place(page)).top).toBe(top);
   const middle = await rowInMiddle(page);
   expect(middle).not.toBeNull();
-  await expectFinished(page, lemmas(byLemma));
+  await expectFinished(page, labels(byLemma));
   expect((await place(page)).top).toBe(top);
   expect(await rowInMiddle(page)).toBe(middle);
 });

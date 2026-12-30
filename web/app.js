@@ -2112,7 +2112,8 @@ async function markResultLemma(status, lemma, pos, surface, trigger) {
     const lang = state.currentResults?.lang;
     if (!lang)
         return;
-    const stateKey = lemmaStateKey(lang, lemma, pos, surface);
+    // Serialize saves across this meaning because Ignore still affects every form.
+    const stateKey = lemmaStateKey(lang, lemma, pos);
     if (state.pendingLemmaStates.has(stateKey))
         return;
     if (lastMark.key === stateKey && performance.now() - lastMark.at < STRAY_CLICK_MS)
@@ -5785,7 +5786,7 @@ function wordStateButton(lang, lemma, pos, surface, target) {
     const attrs = `data-surface="${escapeAttr(surface)}" data-lemma-status="${active ? 'neutral' : target}"
                     data-lemma="${escapeAttr(lemma)}"
                     data-pos="${escapeAttr(pos)}"
-                    ${state.pendingLemmaStates.has(lemmaStateKey(lang, lemma, pos, surface)) ? 'disabled' : ''}`;
+                    ${state.pendingLemmaStates.has(lemmaStateKey(lang, lemma, pos)) ? 'disabled' : ''}`;
     if (target === 'known') {
         const icon = active
             ? '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -6462,7 +6463,7 @@ function renderReadPopoverBody(surface, data) {
         const isKnown = st === 'known';
         const isIgnored = st === 'ignored';
         const isStudy = state.selectedSenses.has(key);
-        const pending = state.pendingLemmaStates.has(lemmaStateKey(data.lang, w.lemma, w.pos, surface));
+        const pending = state.pendingLemmaStates.has(lemmaStateKey(data.lang, w.lemma, w.pos));
         // Actions mirror the table's known/ignore + the chip's study semantics.
         const actions = `<div class="read-pop-actions"
                 data-surface="${escapeAttr(surface)}"
