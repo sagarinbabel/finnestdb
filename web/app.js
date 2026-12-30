@@ -672,8 +672,13 @@ function applyMeResponse(data) {
     updateInspectLede();
     renderDashboard();
     // The old list was discarded. Reopen this view for the new account.
-    if (switched)
-        reopenLearnerView();
+    if (switched) {
+        // History's old-owner request was discarded; no request is loading now.
+        if (currentRoute() === '/history')
+            renderHistoryPage(true);
+        else
+            reopenLearnerView();
+    }
 }
 function reopenLearnerView() {
     const route = currentRoute();
@@ -1052,11 +1057,12 @@ async function handleSignout() {
             throw new Error();
     }
     catch {
-        if (sameLearner(session))
+        if (sameLearner(session) && learnerLogin === login)
             showToast('Could not confirm sign-out. Reload and try again.', 'error');
         return;
     }
-    if (!sameLearner(session))
+    // A recount can confirm another login without changing the learner ID.
+    if (!sameLearner(session) || learnerLogin !== login)
         return;
     clearLoginMarker(login);
     resetClientSessionState();
@@ -1158,7 +1164,7 @@ async function handleDeleteAccount() {
         confirmLabel: 'Delete my account',
         danger: true,
     });
-    if (!confirmed || !sameLearner(session) || state.user?.id !== owner)
+    if (!confirmed || !sameLearner(session) || learnerLogin !== login || state.user?.id !== owner)
         return;
     const button = document.getElementById('account-delete');
     if (button)
@@ -1180,6 +1186,8 @@ async function handleDeleteAccount() {
         // including checkLogin having already signed out, but never reset a
         // replacement login or its private views on this old request's receipt.
         const currentLogin = historyView();
+        if (learnerLogin !== login && learnerLogin !== '')
+            return;
         if (currentLogin !== login && currentLogin !== '')
             return;
         if (learnerSession === session && state.user?.id === owner) {
@@ -1198,7 +1206,7 @@ async function handleDeleteAccount() {
         navigate('/');
     }
     catch (err) {
-        if (sameLearner(session) && state.user?.id === owner) {
+        if (sameLearner(session) && learnerLogin === login && state.user?.id === owner) {
             showToast(err.message || 'Failed to delete account.', 'error');
         }
     }

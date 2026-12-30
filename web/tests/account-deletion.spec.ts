@@ -349,3 +349,96 @@ for (const replacement of ['bob', 'alice-again']) {
     });
   }
 }
+
+// A queued recount can confirm another login before a background tab gets its
+// focus/cookie notification. The learner ID stays the same, but old replies
+// must not clear that login's private view or report its operation as failed.
+for (const action of ['logout', 'delete'] as const) {
+  for (const status of [200, 500]) {
+    test(`a queued recount protects the same learner's new login from a late ${action} ${status}`, async ({ page, context, baseURL }) => {
+      await page.addInitScript(() => {
+        // Model a browser without CookieStore while this tab has not yet been
+        // focused. All requests and form submissions still use the real app.
+        Object.defineProperty(window, 'cookieStore', { value: undefined });
+        window.addEventListener('focus', event => event.stopImmediatePropagation(), true);
+        document.addEventListener('visibilitychange', event => event.stopImmediatePropagation(), true);
+      });
+      const other = await context.newPage();
+      await mockMeWithDelete(other, { count: 0, origin: '', referer: '' });
+      await other.route('**/api/me*', route => route.request().headers()['cookie']?.includes('history_view=')
+        ? route.fallback() : route.fulfill({ json: { authenticated: false, user: null } }));
+      await other.route('**/api/auth/login', route => route.fulfill({
+        headers: { 'Set-Cookie': 'history_view=alice-again; Path=/; SameSite=Lax' },
+        json: { authenticated: true, user: { id: 1, email: 'alice@example.com', is_admin: false } },
+      }));
+      await other.goto('/#/signin');
+      await expect(other.locator('#signin-submit')).toBeVisible();
+      const oldMarker = 'alice';
+      await context.addCookies([{ name: 'history_view', value: oldMarker, url: baseURL! }]);
+      await mockMeWithDelete(page, { count: 0, origin: '', referer: '' });
+      const heldCounts: Array<() => Promise<void>> = [];
+      let holdCounts = false;
+      await page.route('**/api/me', async route => {
+        if (route.request().method() !== 'GET' || !holdCounts) return route.fallback();
+        heldCounts.push(() => route.fallback());
+      });
+      // Saving through the vocabulary UI queues the recount. Authentication
+      // is mocked so this spec neither registers accounts nor uses a shared DB.
+      let words: Array<{ lemma: string; pos: string; lang: string }> = [];
+      await page.route('**/api/known-words*', async route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: { known_words: words } });
+        const saved = route.request().postDataJSON();
+        words = [...words, ...saved.words.map((lemma: string) => ({ lemma, pos: 'NOUN', lang: 'FI' }))];
+        await route.fulfill({ json: { imported: saved.words.length, already_known: 0, unresolved: [] } });
+      });
+      let reply!: () => Promise<void>;
+      await page.route(action === 'logout' ? '**/api/auth/logout' : '**/api/me', async route => {
+        if (route.request().method() !== (action === 'logout' ? 'POST' : 'DELETE')) return route.fallback();
+        expect(route.request().headers()['x-session-view']).toBe(oldMarker);
+        reply = () => route.fulfill({ status, json: action === 'delete' ? { status: 'deleted' } : {} });
+      });
+      await page.goto('/#/vocab');
+      await expect(page.locator('#nav-user-email')).toHaveText('alice@example.com');
+      await expect(page.locator('#stat-known')).toHaveText('0');
+      holdCounts = true;
+      for (const word of ['kissa', 'koira']) {
+        await page.locator('#known-words-input').fill(word);
+        await page.locator('#known-words-submit').click();
+        await expect(page.locator('#known-words-list')).toContainText(word);
+        await expect.poll(() => heldCounts.length).toBe(1);
+      }
+      await expect(page.locator('#stat-known')).toHaveText('2');
+      if (action === 'logout') await page.locator('#nav-signout').click();
+      else {
+        await page.evaluate(() => { location.hash = '#/languages'; });
+        await page.locator('#account-delete').click();
+        await page.locator('#dialog-modal-confirm').click();
+      }
+      await expect.poll(() => !!reply).toBe(true);
+      await other.locator('#signin-email').fill('alice@example.com');
+      await other.locator('#signin-password').fill('test-only-pass');
+      await other.locator('#signin-submit').click();
+      await expect(other.locator('#nav-user-email')).toHaveText('alice@example.com');
+      const newMarker = (await context.cookies()).find(cookie => cookie.name === 'history_view')!.value;
+      expect(newMarker).not.toBe(oldMarker);
+      await heldCounts[0]();
+      await expect.poll(() => heldCounts.length).toBe(2);
+      await heldCounts[1]();
+      // The new recount replaces the optimistic counts from the mock save.
+      await expect(page.locator('#stat-known')).toHaveText('0');
+      await page.evaluate(() => {
+        sessionStorage.setItem('finnestdb:lastParse:v1', 'private replacement text');
+        document.querySelectorAll('.toast').forEach(toast => toast.remove());
+      });
+      const received = page.waitForResponse(response => response.request().method() === (action === 'logout' ? 'POST' : 'DELETE')
+        && new URL(response.url()).pathname === (action === 'logout' ? '/api/auth/logout' : '/api/me'));
+      await reply();
+      await received;
+      await page.waitForTimeout(100);
+      await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'user');
+      expect(await page.evaluate(() => sessionStorage.getItem('finnestdb:lastParse:v1'))).toBe('private replacement text');
+      expect(await page.locator('.toast').count()).toBe(0);
+      expect((await context.cookies()).find(cookie => cookie.name === 'history_view')!.value).toBe(newMarker);
+    });
+  }
+}
