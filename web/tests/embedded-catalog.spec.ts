@@ -7,10 +7,12 @@
 // not depend on the dictionary DB, mirroring web/tests/parse-results.spec.ts
 // conventions.
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const CATALOG_TEXT = 'Kissa istui ikkunalla ja katseli lintuja pihalla. Aurinko paistoi kirkkaasti.';
 
-async function mockSignedInNoDecks(page: Page): Promise<void> {
+async function mockSignedInNoDecks(page: Page, active = 'FI', learning = ['FI', 'ET']): Promise<void> {
   await page.route('**/api/me*', async (route) => {
     await route.fulfill({
       status: 200,
@@ -19,13 +21,13 @@ async function mockSignedInNoDecks(page: Page): Promise<void> {
         authenticated: true,
         user: { id: 1, email: 'alice@example.com', is_admin: false },
         dashboard: { known_count: 0, due_count: 0, new_capacity_today: 0, decks: [] },
-        languages: { learning: ['FI', 'ET'], active: 'FI', stats: {} },
+        languages: { learning, active, stats: {} },
       }),
     });
   });
 }
 
-async function mockCatalog(page: Page): Promise<void> {
+async function mockCatalog(page: Page, sample = { id: 'fi-sample-story', language: 'fi', title: 'Kissa ikkunalla', text: CATALOG_TEXT }): Promise<void> {
   await page.route('**/api/catalog', async (route) => {
     await route.fulfill({
       status: 200,
@@ -34,9 +36,9 @@ async function mockCatalog(page: Page): Promise<void> {
         has_known_words: { FI: false, ET: false },
         entries: [
           {
-            id: 'fi-sample-story',
-            language: 'fi',
-            title: 'Kissa ikkunalla',
+            id: sample.id,
+            language: sample.language,
+            title: sample.title,
             author: 'FinnEst',
             genre: 'story',
             difficulty: 'easy',
@@ -45,7 +47,7 @@ async function mockCatalog(page: Page): Promise<void> {
             license: 'CC BY-SA 4.0',
             source_url: 'https://example.org/source',
             attribution: 'Example contributors',
-            text_length: CATALOG_TEXT.length,
+            text_length: sample.text.length,
             word_count: 11,
           },
         ],
@@ -53,15 +55,15 @@ async function mockCatalog(page: Page): Promise<void> {
     });
   });
 
-  await page.route('**/api/catalog/fi-sample-story/text', async (route) => {
+  await page.route(`**/api/catalog/${sample.id}/text`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        id: 'fi-sample-story',
-        language: 'fi',
-        title: 'Kissa ikkunalla',
-        text: CATALOG_TEXT,
+        id: sample.id,
+        language: sample.language,
+        title: sample.title,
+        text: sample.text,
       }),
     });
   });
@@ -73,7 +75,7 @@ async function mockParse(page: Page): Promise<void> {
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        lang: 'FI',
+        lang: route.request().postDataJSON().lang,
         parser: 'custom',
         total_tokens: 11,
         stats: { unique_forms: 11, total_sentences: 2, resolved_tokens: 11, unresolved_tokens: 0, punct_tokens: 2, timings: {} },
@@ -133,4 +135,76 @@ test('inspect empty state shows the catalog and hides it after typing', async ({
 
   await page.locator('#inspect-text').fill('Oma teksti tähän.');
   await expect(section).toHaveClass(/hidden/);
+});
+
+// These real Estonian readings contain ä without õ. Their published language
+// is stronger evidence than the deliberately small paste-language heuristic.
+for (const id of ['et-puhapaev-article', 'et-varjutus-article']) {
+  for (const active of ['ET', 'FI']) {
+    test(`catalog ${id} uses its known Estonian language with active ${active}`, async ({ page }) => {
+      await mockSignedInNoDecks(page, active, active === 'ET' ? ['FI', 'ET'] : ['FI']);
+      const text = readFileSync(join(__dirname, `../../internal/catalog/data/${id}.txt`), 'utf8').trim();
+      await mockCatalog(page, { id, language: 'et', title: id, text });
+      await mockParse(page);
+      await page.goto('/#/dashboard');
+
+      const request = page.waitForRequest('**/api/parse');
+      await page.locator(`#dashboard-catalog [data-catalog-id="${id}"]`).click();
+      expect((await request).postDataJSON()).toMatchObject({ lang: 'ET', text });
+      await expect(page.locator('#results-page')).toHaveClass(/active/);
+      await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#read-text > p')).toHaveText(text.split(/\n\s*\n/));
+
+      // Editing makes this learner text again: long untrusted text must retain
+      // the existing warning and gate rather than inheriting catalog trust.
+      await page.goto('/#/inspect');
+      await expect(page.locator('#inspect-lang-warning')).toBeHidden();
+      const reparse = page.waitForRequest('**/api/parse');
+      await page.locator('#inspect-submit').click();
+      expect((await reparse).postDataJSON()).toMatchObject({ lang: 'ET', text });
+      await expect(page.locator('#results-page')).toHaveClass(/active/);
+      await page.goto('/#/inspect');
+      if (active === 'ET') {
+        await page.locator('#inspect-text').fill('Menin pankkiin tänään ja söin hyvää leipää.');
+        await expect(page.locator('#inspect-lang-warning')).toContainText('looks like Finnish');
+        await expect(page.locator('#inspect-submit')).toBeDisabled();
+      }
+    });
+  }
+}
+
+test('short own Estonian text submits when the warning is below its minimum length', async ({ page }) => {
+  await mockSignedInNoDecks(page, 'ET');
+  await mockParse(page);
+  await page.goto('/#/inspect');
+  await page.locator('#inspect-text').fill('Kass nägi kassi.');
+  await expect(page.locator('#inspect-lang-warning')).toBeHidden();
+  await expect(page.locator('#inspect-submit')).toBeEnabled();
+
+  const request = page.waitForRequest('**/api/parse');
+  await page.locator('#inspect-submit').click();
+  expect((await request).postDataJSON()).toMatchObject({ lang: 'ET', text: 'Kass nägi kassi.' });
+  await expect(page.locator('#results-page')).toHaveClass(/active/);
+});
+
+test('landing demo uses its known Estonian language until the visitor edits it', async ({ page }) => {
+  await page.route('**/api/me*', route => route.fulfill({ json: { authenticated: false, user: null } }));
+  const text = readFileSync(join(__dirname, '../../internal/catalog/data/et-puhapaev-article.txt'), 'utf8').trim();
+  await page.route('**/api/demo/text/et-linnu-keel-story', route => route.fulfill({ json: { language: 'et', text } }));
+  await mockParse(page);
+  await page.goto('/#/');
+  await page.locator('[data-demo-id="et-linnu-keel-story"]').click();
+  await expect(page.locator('#landing-text')).toHaveValue(text);
+  await expect(page.locator('#landing-lang-warning')).toBeHidden();
+  await expect(page.locator('#landing-submit')).toBeEnabled();
+
+  const request = page.waitForRequest('**/api/parse');
+  await page.locator('#landing-submit').click();
+  expect((await request).postDataJSON()).toMatchObject({ lang: 'ET', text });
+  await expect(page.locator('#results-page')).toHaveClass(/active/);
+
+  await page.goto('/#/');
+  await page.locator('#landing-text').fill('Menin pankkiin tänään ja söin hyvää leipää.');
+  await expect(page.locator('#landing-lang-warning')).toContainText('looks like Finnish');
+  await expect(page.locator('#landing-submit')).toBeDisabled();
 });
