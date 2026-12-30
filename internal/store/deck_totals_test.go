@@ -61,7 +61,7 @@ const countedPublicDecks = `
 	       COUNT(DISTINCT o.lemma || char(31) || o.pos),
 	       EXISTS (SELECT 1 FROM user_deck_subscriptions s WHERE s.user_id = ?1 AND s.deck_id = d.id)
 	  FROM decks d
-	  LEFT JOIN occurrence o ON o.deck_id = d.id
+	  LEFT JOIN occurrence o ON o.deck_id = d.id AND NOT ` + countedSuppressedOccurrence + `
 	 WHERE d.is_public = 1
 	 GROUP BY d.id, d.user_id, d.title, d.lang, d.is_public, d.created_at
 	 ORDER BY d.created_at DESC, d.id DESC`
@@ -324,6 +324,52 @@ func totalsDeck(t *testing.T, db *DB, userID int64) int64 {
 	return deckID
 }
 
+// A published deck must promise the same studyable words as its detail
+// and studying list. A surface quarantine may leave another form available.
+func TestQuarantineMatchesAcrossDeckViews(t *testing.T) {
+	db := newTestDB(t)
+	owner := createTestUser(t, db, "owner@example.com")
+	reader := createTestUser(t, db, "reader@example.com")
+	deckID := totalsDeck(t, db, owner.ID)
+	deckTotalsExec(t, db, `UPDATE decks SET is_public = 1`)
+	deckTotalsExec(t, db, `INSERT INTO user_deck_subscriptions(user_id, deck_id) VALUES (?, ?)`, reader.ID, deckID)
+	check := func(words, tokens int) {
+		t.Helper()
+		for _, user := range []int64{owner.ID, reader.ID} {
+			personal, err := db.GetUserDeckStats(user)
+			if err != nil {
+				t.Fatal(err)
+			}
+			official, err := db.ListPublicDecksForUser(user)
+			if err != nil {
+				t.Fatal(err)
+			}
+			detail, err := db.GetDeckDetails(user, deckID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if personal[0].Unique != words || official[0].Unique != words || len(detail.Lemmas) != words || detail.TotalTokens != tokens {
+				t.Errorf("user %d: own %d official %d detail %d in %d positions, want %d in %d", user, personal[0].Unique, official[0].Unique, len(detail.Lemmas), detail.TotalTokens, words, tokens)
+			}
+			if tokens == 2 {
+				for _, item := range detail.Lemmas {
+					if item.Lemma == "koira" && (!reflect.DeepEqual(item.Forms, []string{"Koiran"}) || item.ExampleSentence != "Koiran maa.") {
+						t.Errorf("hidden example still shown: %+v", item)
+					}
+				}
+			}
+		}
+	}
+
+	check(3, 4)
+	deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES ('FI', 'maa', 'maa', 'NOUN', 'quarantined')`)
+	check(2, 3)
+	deckTotalsExec(t, db, `INSERT INTO correction_issues(lang, norm_surface, lemma, pos, status) VALUES ('FI', 'koira', '', '', 'quarantined')`)
+	check(2, 2)
+	deckTotalsExec(t, db, `UPDATE correction_issues SET status = 'fixed'`)
+	check(3, 4)
+}
+
 // Listing decks must not count their words again: that is the whole win. A
 // total that is wrong on purpose can only be shown if it was read.
 func TestDeckListsReadTheStoredTotals(t *testing.T) {
@@ -374,7 +420,11 @@ func TestDeckListsReadTheStoredTotals(t *testing.T) {
 		if tc.deck != "" {
 			deckTotalsExec(t, db, `UPDATE decks SET `+tc.deck)
 		}
-		if stats, _ = list(); stats.Unique != tc.words || stats.TotalTokens != tc.tokens {
+		stats, public = list()
+		if public.Unique != tc.words {
+			t.Errorf("hiding %s, %s: %d official words, want %d", tc.hidden, tc.deck, public.Unique, tc.words)
+		}
+		if stats.Unique != tc.words || stats.TotalTokens != tc.tokens {
 			t.Errorf("hiding %s, %s: %d words in %d places, want %d in %d", tc.hidden, tc.deck, stats.Unique, stats.TotalTokens, tc.words, tc.tokens)
 		}
 	}
@@ -504,8 +554,8 @@ func TestHiddenWordsComeOffTheTotals(t *testing.T) {
 func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 	db := newTestDB(t)
 	for name, query := range map[string]string{"own": userDeckStatsQuery(), "public": publicDecksQuery} {
-		// Covered, due and hidden words. The public list looks no words up.
-		lookups := map[string]int{"own": 3, "public": 0}[name]
+		// Both look up hidden words. Only My Decks looks up covered and due words.
+		lookups := map[string]int{"own": 3, "public": 1}[name]
 		rows, err := db.db.Query(`EXPLAIN QUERY PLAN `+query, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -534,9 +584,9 @@ func TestDeckListsLookWordsUpByIndex(t *testing.T) {
 	}
 }
 
-// The public list must cost the same however many words its decks have and the
-// learner knows. So it may not open the learner's words at all, and may open the
-// decks' words once: to count a deck that has no stored total.
+// Official counts exclude quarantined content, but must never read personal
+// word lists. The compiled query can look up hidden words by index, or count
+// visible occurrences when stored totals cannot give an exact result.
 func TestPublicDeckListLeavesWordsAlone(t *testing.T) {
 	db := newTestDB(t)
 	tables := map[int]string{}
@@ -573,7 +623,12 @@ func TestPublicDeckListLeavesWordsAlone(t *testing.T) {
 		}
 	}
 	rows.Close()
-	want := map[string]int{"decks": 1, "user_deck_subscriptions": 1, "occurrence": 1}
+	// SQLite can open both the table and an index for each issue lookup.
+	if opened["correction_issues"] == 0 {
+		t.Error("public query ignores quarantines")
+	}
+	delete(opened, "correction_issues")
+	want := map[string]int{"decks": 1, "user_deck_subscriptions": 1, "occurrence": 3}
 	if !reflect.DeepEqual(opened, want) {
 		t.Errorf("the public list opens %v, want %v", opened, want)
 	}

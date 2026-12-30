@@ -475,3 +475,39 @@ test('a lost deck save is retried with the same key until the learner changes th
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
 });
+
+test('a published deck renamed in My decks updates the already loaded Official list', async ({ page }) => {
+  const server = new Server();
+  const owned = server.decks[0];
+  owned.is_public = true;
+  server.official.push(owned);
+  await server.install(page);
+  await page.goto('/#/decks/official');
+  await expect(row(page, 'Alku')).toBeVisible();
+  await go(page, '#/decks');
+  server.hold.saves = true;
+  await rename(page, 'Alku', 'Loppu');
+  await expect.poll(() => server.held.saves.length).toBe(1);
+  await go(page, '#/decks/official');
+  await expect(row(page, 'Alku')).toBeVisible();
+  await server.held.saves[0].answer();
+  await expect(row(page, 'Loppu')).toBeVisible();
+  await expect(row(page, 'Alku')).toHaveCount(0);
+});
+
+test('another open Official tab fetches the published title after a rename', async ({ page, context }) => {
+  const server = new Server();
+  const owned = server.decks[0];
+  owned.is_public = true;
+  server.official.push(owned);
+  const other = await context.newPage();
+  await server.install(other);
+  await other.goto('/#/decks/official');
+  await expect(row(other, 'Alku')).toBeVisible();
+  await server.install(page);
+  await page.goto('/#/decks');
+  await rename(page, 'Alku', 'Loppu');
+  await expect(row(page, 'Loppu')).toBeVisible();
+  await expect(row(other, 'Loppu')).toBeVisible();
+  await expect(row(other, 'Alku')).toHaveCount(0);
+});
