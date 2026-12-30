@@ -29,11 +29,11 @@ async function mockMeWithDelete(
       capture.count += 1;
       capture.origin = request.headers()['origin'] ?? '';
       capture.referer = request.headers()['referer'] ?? '';
-      if (deleteStatus === 200) {
+      if (deleteStatus === 200 || deleteStatus === 202) {
         await route.fulfill({
-          status: 200,
+          status: deleteStatus,
           contentType: 'application/json',
-          body: JSON.stringify({ status: 'deleted' }),
+          body: JSON.stringify({ status: deleteStatus === 202 ? 'deleting' : 'deleted' }),
         });
       } else {
         await route.fulfill({ status: deleteStatus, body: 'Database error' });
@@ -127,4 +127,16 @@ test.describe('Account deletion', () => {
     await expect(page.locator('#languages-page')).toHaveClass(/active/);
     await expect(deleteBtn).toBeEnabled();
   });
+});
+
+test('interrupted cleanup signs out without claiming all data is gone', async ({ page }) => {
+  const capture: DeleteCapture = { count: 0, origin: '', referer: '' };
+  await mockMeWithDelete(page, capture, 202);
+  await page.goto('/#/languages');
+  await page.locator('#account-delete').click();
+  await page.locator('#dialog-modal-confirm').click();
+  await expect(page.locator('body')).toHaveAttribute('data-auth-state', 'anon');
+  await expect(page.locator('#landing-page')).toHaveClass(/active/);
+  await expect(page.locator('.toast')).toContainText(/cleanup.*incomplete/i);
+  expect(capture.count).toBe(1);
 });

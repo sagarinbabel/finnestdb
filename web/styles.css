@@ -5229,6 +5229,7 @@ h2 {
 }
 .landing-wrap .hero-eyebrow .pulse {
     display: inline-block;
+    flex-shrink: 0;
     width: 7px;
     height: 7px;
     background: var(--known);
