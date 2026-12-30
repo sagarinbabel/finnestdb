@@ -1795,6 +1795,7 @@ async function pickCatalogText(id) {
         if (els && ta) {
             clearLoadedEpub(els, true);
             ta.value = data.text;
+            trustedTextLanguages.set(ta, { text: data.text, lang });
             ta.dispatchEvent(new Event('input', { bubbles: true }));
             // Open the text like a book: parse now and land on the Read tab
             // (forced below), instead of leaving the learner at the textarea.
@@ -4381,6 +4382,9 @@ function detectLang(text) {
     return 'unknown';
 }
 function getLangWarningState(text, selectedLang) {
+    if (text.trim().length < LANG_DETECT_MIN_CHARS) {
+        return { detected: 'unknown', message: null, canSwitch: false, blocksParse: false };
+    }
     const detected = detectLang(text.trim());
     if (detected === 'unknown') {
         const langName = selectedLang === 'FI' ? 'Finnish' : 'Estonian';
@@ -4514,7 +4518,10 @@ function initLandingForm() {
     });
     autoGrowTextarea(els.text);
     window.addEventListener('resize', () => autoGrowTextarea(els.text));
-    els.lang.addEventListener('change', () => updateLangWarning(els, true));
+    els.lang.addEventListener('change', () => {
+        trustedTextLanguages.delete(els.text);
+        updateLangWarning(els, true);
+    });
     els.switchBtn.addEventListener('click', () => {
         const ws = getLangWarningState(effectiveSourceText(els), els.lang.value);
         if (ws.canSwitch) {
@@ -4554,6 +4561,7 @@ function initLandingDemoChips(els) {
                 const lang = (data.language || chip.dataset.demoLang || 'FI').toUpperCase();
                 els.lang.value = lang === 'ET' ? 'ET' : 'FI';
                 els.text.value = data.text || '';
+                trustedTextLanguages.set(els.text, { text: els.text.value, lang: els.lang.value });
                 // Drive the same input path a paste would, so the char meter,
                 // language-warning gate, and Parse-button enable/disable all
                 // update exactly as if the visitor had pasted the text.
@@ -4640,9 +4648,19 @@ function effectiveSourceText(els) {
         return els.loadedEpub.fullText;
     return els.text.value;
 }
+// Catalog and demo texts have a supplied language. Keep it only while the
+// exact text is unchanged; learner edits and uploaded books use the heuristic.
+const trustedTextLanguages = new WeakMap();
+function trustedTextLanguage(els) {
+    const trusted = trustedTextLanguages.get(els.text);
+    if (trusted && !els.loadedEpub && trusted.text === els.text.value)
+        return trusted.lang;
+    trustedTextLanguages.delete(els.text);
+    return undefined;
+}
 function updateLangWarning(els, gateInspectButton) {
     const source = effectiveSourceText(els);
-    if (source.trim().length < LANG_DETECT_MIN_CHARS) {
+    if (trustedTextLanguage(els) || source.trim().length < LANG_DETECT_MIN_CHARS) {
         els.warning.classList.add('hidden');
         els.switchBtn.classList.add('hidden');
         if (gateInspectButton)
@@ -5348,7 +5366,8 @@ async function runParse(els, parserMode, context, activeBtnId, credit) {
     // hits Parse from the workbench, and vice versa.
     const epub = els.loadedEpub;
     const text = (epub ? epub.fullText : els.text.value).trim();
-    const lang = els.lang.value;
+    const trustedLang = trustedTextLanguage(els);
+    const lang = trustedLang || els.lang.value;
     const ws = getLangWarningState(text, lang);
     if (!text)
         return;
@@ -5362,7 +5381,7 @@ async function runParse(els, parserMode, context, activeBtnId, credit) {
         }
         return;
     }
-    if (ws.blocksParse)
+    if (!trustedLang && ws.blocksParse)
         return;
     // A fresh anonymous parse re-shows the sign-up ribbon even if the visitor
     // dismissed it on the previous results view (USER_FLOWS §2).
