@@ -208,21 +208,18 @@ scope, not accidental creep. See Decisions 23-29.
       it means the product. Do not rename the local folder, `finnestdb.db`,
       module paths, historical file names, or GitHub URLs without an explicit
       engineering rename plan.
-- [ ] **Curated embedded text catalog** (mechanism + 6 initial license-clean texts shipped 2026-07-04 in PR #258; FI difficulty review done 2026-07-04 by Sagar - labels widened to a five-level scale with human overrides recorded in internal/catalog/reviews.json; the 4 machine-written texts replaced with real published sources 2026-07-04 after a naturalness review - FI/ET Wikipedia CC BY-SA articles + Juhan Liiv PD poem + Juhan Kunder PD folk tale, so no agent-authored text ships; the replaced FI article and all ET texts are back to pending human review; remaining: ET reviewer sign-off, re-review of the new FI article, full 36-text matrix): checked-in metadata and lazy-loaded full
-      text fixtures from redistributable FI/ET sources; target matrix is
-      stories/articles/poems x Easy/Medium/Hard x two texts per bucket per
-      language, with computed difficulty and human sanity-check.
-      Progress (2026-07-04): mechanism shipped - `internal/catalog` (`go:embed`
-      metadata + fixtures), `cmd/gencatalog` (deterministic difficulty from a
-      real custom-mode parse; thresholds in `docs/GO_LIVE_CHECKLIST.md`
-      "Embedded catalog difficulty model"), `GET /api/catalog` (+ per-learner
-      coverage) / `GET /api/catalog/{id}/text`, and dashboard/Inspect cold-start
-      pickers. Initial honest coverage: 3 FI (Gutenberg public-domain poem +
-      short story, 1 original CC0 article) and 3 ET (original CC0; ET Gutenberg
-      was effectively unavailable) spanning ≥2 genres and ≥2 difficulty buckets
-      each. Still open before the gate closes: the full 36-text matrix and the
-      human sanity-check (Sagar FI, Estonian reviewer ET) - every entry ships
-      `difficulty_review: "pending"`. Gate stays unchecked.
+- [ ] **Curated embedded text catalog**. Six texts are available. The target
+      is 36 licensed texts across both languages, with two stories, articles
+      and poems per difficulty band and language. Dashboard and Inspect
+      use `GET /api/catalog` for metadata and coverage, then load the selected
+      text from `GET /api/catalog/{id}/text`. The catalog uses published
+      sources with attribution. See the [difficulty model and reproduction
+      check](docs/GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model).
+      Sagar reviewed all three current Finnish readings, including the
+      [replacement Sauna article](https://github.com/sagarinbabel/finnestdb/commit/68a019e1ba8716c222a17308e705d281298a7afd).
+      [Human ratings](internal/catalog/reviews.json) take precedence over
+      computed difficulty. The three Estonian readings await Michael’s review.
+      Fill the remaining 30 slots and review the new texts before launch.
 - [ ] **Surface-first learner model** (card identity migrated to surface-form cards 2026-07-04 in PR #259; the surface-first known-vocabulary table remains open): preserve submitted known surface forms,
       migrate alpha review identity to surface-form-in-context cards, and keep
       lemma/POS/dictionary entries as derived support.
@@ -290,8 +287,8 @@ are covered by the local release. See [server and backup changes](https://github
 [browser behavior](docs/USER_FLOWS.md#reading-and-retrying).
 Public sign-up stays closed. Michael Nock has the [three Estonian readings](https://github.com/sagarinbabel/finnestdb/issues/343)
 for review. Record his ratings only after he replies, regenerate the catalog
-and check the result. The replacement Finnish article and the remaining
-30 texts in the catalog plan need separate work.
+and check the result. All three current Finnish readings have approved
+ratings. The remaining 30 catalog entries need separate work.
 
 **Resolved on the local candidate, 2026-12-28.** The two December blockers
 below no longer appear in the open ledger. Repeat the account and data checks
