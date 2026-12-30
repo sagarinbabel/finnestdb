@@ -10,6 +10,12 @@ const DEFAULT_ANON_MAX_CHARS = 300000;
 // Keep the signal alive through body reads, not just until the headers arrive.
 // Transfers can legitimately run up to the server's six-minute ceiling.
 async function fetchWithDeadline(url, init) {
+    // The visible learner must own the current login before any write.
+    // A replacement's identity check may still be pending or have failed.
+    if (state.user && learnerLogin !== historyView()
+        && !['GET', 'HEAD'].includes((init.method || 'GET').toUpperCase())) {
+        throw new Error('Your sign-in changed. Reload the page before making changes.');
+    }
     const transfer = url === '/api/parse' || url === '/api/import/extract'
         || url.startsWith('/api/known-words') || /^\/api\/decks(\/\d+)?$/.test(url);
     const timeout = AbortSignal.timeout(transfer ? 420000 : 60000);
@@ -2018,7 +2024,7 @@ function checkLogin() {
     // A replacement login in another tab needs a fresh identity and counts.
     // Invalidate pending replies before the next page can draw anything.
     meShown = ++meAsked;
-    learnerLogin = login;
+    // Only a matching /api/me reply may confirm this marker.
     state.decks = [];
     state.dashboard = null;
     forgetLearnerLists();
