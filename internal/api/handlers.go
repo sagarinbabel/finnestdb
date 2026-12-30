@@ -774,6 +774,12 @@ func (a *API) HandleMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := a.store.DeleteUserCascade(auth.UserID); err != nil {
+			if errors.Is(err, store.ErrDeletionPending) {
+				log.Print("account access revoked, cleanup interrupted; reopen database to resume")
+				setSessionCookies(w, "", "", -1)
+				writeJSON(w, http.StatusAccepted, map[string]string{"status": "deleting"})
+				return
+			}
 			if err == sql.ErrNoRows {
 				http.Error(w, "User not found", http.StatusNotFound)
 				return
