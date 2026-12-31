@@ -434,8 +434,14 @@ and [three originals](https://github.com/sagarinbabel/finnestdb/issues/343).
 The [source register](../internal/catalog/specs.json) records editions,
 permanent revisions, excerpts, changes and terms. Retain the source and
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) credits with
-redistributed Wikimedia material. Check the original and opened reading on
-a narrow screen.
+redistributed Wikimedia material.
+
+On desktop and a narrow screen, open a catalog reading in Read. Compare the
+attribution, source URL and license with the source register. Return to Inspect
+and submit the unchanged text again. Verify the same visible credit and link
+destinations. Repeat with *Varjutus* after loading an EPUB. Both submissions
+must show the article in Estonian. Check that selecting another reading changes
+the credits and that an unrelated paste or upload clears the previous credit.
 
 Required before go-live:
 

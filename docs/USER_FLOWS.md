@@ -392,8 +392,11 @@ a curated embedded text, or import their known words. If the learner has
 known-word data, the catalog should show personalized coverage/fit alongside
 the global difficulty label; if not, it should prompt them to import known
 words. Personal fit counts confirmed spellings and meanings. Unreviewed
-levels say “estimated”. Source and license credits follow a selected text
-into Read. See the [blind review guide](READING_REVIEW.md).
+levels say “estimated”. Read shows the attribution, source and license on
+first open and when the learner returns to Inspect and submits the same
+text unchanged. A different reading brings its own credits. Pasting unrelated
+text or uploading a book clears the previous reading’s credits.
+See the [blind review guide](READING_REVIEW.md).
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
@@ -430,10 +433,9 @@ lazy-loads its full content (`GET /api/catalog/{id}/text`) into the Inspect
 textarea, then the normal parse→deck flow takes over. Each card shows genre,
 Global Difficulty, length, and - when the learner has known-word data -
 "≈N% words you know" (Personalized Text Fit); with no known words it prompts
-import. Initial coverage is honest (3 FI + 3 ET, ≥2 genres and ≥2 buckets each),
-not the full 36-text matrix, and difficulty labels are computed but not yet
-human-sanity-checked (`difficulty_review: "pending"`). See `TODO.md` "Curated
-embedded text catalog" and `CONTEXT.md` "Embedded Catalog".
+import. The catalog contains 18 readings per language, with six articles,
+six poems and six stories in each. Three Finnish levels have human approval.
+The other 33 are estimates. See the [catalog checks](GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model).
 
 The "top 1000 words" CTA shipped 2026-07-02 as a link to the official
 "Top 1000" starter deck (see `TODO.md` "Cold-start Top 1000 CTA"). The

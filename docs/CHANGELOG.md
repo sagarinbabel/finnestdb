@@ -10,6 +10,13 @@ introduced or modified so the docs index stays navigable.
 records why we chose to change it that way. Where the same event appears
 in both files, both entries cross-link.
 
+## 2026-12-31 - Reading credits after resubmission
+
+The [learner flow](USER_FLOWS.md) and [release check](GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model)
+cover both the first display and a second submission from Inspect. The
+[launch ledger](../TODO.md#alpha-launch-issue-ledger) keeps human difficulty
+review separate from the automated credit checks.
+
 ## 2026-12-30 - Account changes, exact forms and 36 readings
 
 - [Deployment](DEPLOYMENT.md#learner-data-upgrade) records session guards,

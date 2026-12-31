@@ -1,6 +1,6 @@
 # FinnEst TODO - Status & Action Items
 
-_Current as of 2026-12-30 - see [docs/CHANGELOG.md](docs/CHANGELOG.md) for revisions._
+_Current as of 2026-12-31 - see [docs/CHANGELOG.md](docs/CHANGELOG.md) for revisions._
 
 ## Purpose
 
@@ -210,7 +210,8 @@ scope, not accidental creep. See Decisions 23-29.
       engineering rename plan.
 - [x] **Licensed readings**. [The catalog](internal/catalog/specs.json) has
       36 texts, six per genre in each language. The [release checklist](docs/GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model)
-      explains the three planning bands and five visible levels.
+      explains the three planning bands and five visible levels. Read keeps
+      the credit and source when the learner submits the unchanged text again.
 - [ ] **Human difficulty review**. Sagar has reviewed the original three
       Finnish texts. [Review the 15 additions per language](docs/READING_REVIEW.md)
       and [the original three Estonian readings](https://github.com/sagarinbabel/finnestdb/issues/343).
@@ -274,7 +275,7 @@ Classify each issue with the rubric in
   does not violate the rubric.
 - `post-alpha`: tracked but not part of the launch bar.
 
-**Local release, 2026-12-30.** The 18 remaining engineering reports from
+**Local release, 2026-12-31.** The 18 remaining engineering reports from
 the December handover and the [analyzer setup](docs/LOCAL_TOOLING.md#check-the-shared-interpreter)
 are covered by the local release. See [server and backup changes](https://github.com/sagarinbabel/finnestdb/pull/344),
 [Anki selection and batching](https://github.com/sagarinbabel/finnestdb/pull/345),
@@ -284,7 +285,10 @@ are covered by the local release. See [server and backup changes](https://github
 Public sign-up stays closed. [Sign-out](https://github.com/sagarinbabel/finnestdb/pull/348)
 protects replacement logins after a reload. [Exact forms](https://github.com/sagarinbabel/finnestdb/pull/349)
 and [the expanded catalog](https://github.com/sagarinbabel/finnestdb/pull/350)
-are included for local testing. Michael has the [Estonian review instructions](https://github.com/sagarinbabel/finnestdb/pull/350#issuecomment-8221756528).
+are included in [the local release](https://github.com/sagarinbabel/finnestdb/pull/351).
+When checking a reading, return to Inspect and submit it unchanged. The
+attribution, source and license in Read must still match the catalog entry.
+Michael has the [Estonian review instructions](https://github.com/sagarinbabel/finnestdb/pull/350#issuecomment-8221756528).
 Keep the human walkthroughs and host checks open.
 
 **Resolved on the local candidate, 2026-12-28.** The two December blockers
@@ -710,7 +714,7 @@ Snapshot. Refresh by running:
 gh pr list --state open --json number,title,headRefName --jq '.[] | "- #\(.number) `\(.headRefName)` - \(.title)"'
 ```
 
-Older work held separately from the [30 December local release](https://github.com/sagarinbabel/finnestdb/pull/351):
+Older work held separately from the [31 December local release](https://github.com/sagarinbabel/finnestdb/pull/351):
 
 - [#212](https://github.com/sagarinbabel/finnestdb/pull/212) is a draft Swift offline plan for after launch. It conflicts with the documentation index.
 - [#211](https://github.com/sagarinbabel/finnestdb/pull/211) needs a language consistency check. With SQLite foreign keys enabled, the proposed schema accepted an Estonian correction pointing to a Finnish learning target. Require a regression test that rejects that pairing before merging.
@@ -1248,8 +1252,10 @@ New work surfaced by the review (not yet broken into sequenced PRs):
   [`docs/launch-readiness/2026-07-04-load-test.md`](docs/launch-readiness/2026-07-04-load-test.md)
   - semaphore, anonymous-sheds-first, `cmd/loadtest`, and local laptop
   evidence shipped; production-host re-run and monitoring wiring remain.
-- [ ] **Curated embedded catalog for signed-in cold start.**
-      Current state (2026-07-04): the mechanism is built and shipped - embedded
+- [x] **Curated embedded catalog for signed-in cold start.**
+      The [public alpha gates](#public-alpha-gates) track the current 36 texts
+      and remaining human ratings. The July notes below record the original target.
+      Historical snapshot (2026-07-04): the mechanism is built and shipped - embedded
       metadata + lazy full text (`internal/catalog`, `go:embed`), a
       deterministic generator (`cmd/gencatalog`), signed-in `GET /api/catalog`
       (with per-learner known-token coverage) and `GET /api/catalog/{id}/text`,
