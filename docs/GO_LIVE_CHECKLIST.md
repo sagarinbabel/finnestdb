@@ -10,6 +10,11 @@ purge cron, monitoring) lives in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ## Alpha Go/No-Go Rubric
 
+**31 December 2026 · Hold.** See the [local rehearsal](launch-readiness/2026-12-31-local-alpha.md)
+and [open issues](../TODO.md#alpha-launch-issue-ledger). The release owner
+walked through both languages. The starter decks failed the first-screen
+quality bar. Repeat with the corrected build and obtain a human decision.
+
 Public alpha can launch when core journeys work end-to-end and every known rough
 edge is classified as non-dangerous.
 
@@ -311,11 +316,11 @@ Still required before go-live (not shipped by this work):
 - Wire parser latency, parser error rate, request rejection (429/503) counts,
   DB write latency, memory, CPU, and feedback volume into the production
   monitoring/alerting setup (`DEPLOYMENT.md` "Monitoring and alerting" has a
-  pointer for 429/503 log-grepping, but a dashboard/alert threshold is not
+  pointer to Caddy access logs, but a dashboard/alert threshold is not
   wired up yet).
-- Document the horizontal scale path: repeatable runtime artifacts per server,
-  no server-local user session assumptions, explicit parser worker limits, and
-  deployment notes for adding more app/parser capacity when funding allows.
+
+The [capacity plan](DEPLOYMENT.md#adding-capacity) covers worker limits,
+artifact parity and session ownership if the service grows beyond one host.
 
 ## Runtime Reproducibility and Data Readiness
 
@@ -484,8 +489,10 @@ Required before go-live:
   SQLite integrity, source breakdown, orphan checks, and known/ignored overlap
   checks.
 - Run `go vet ./...`, `go test ./...`, `go test -race ./internal/api
-  ./internal/auth ./internal/store`, `govulncheck ./...` with Go `1.25.11`
-  or newer, `npm audit`, and Rust dependency audit in CI/release tooling.
+  ./internal/auth ./internal/store`, `govulncheck ./...` and `govulncheck ./cmd/server`
+  with a supported patched Go release, `npm audit` in `web/`, and
+  `cargo audit` in `parser/`. Resolve the [December findings](launch-readiness/2026-12-31-local-alpha.md#dependency-gate).
+  A green unit-test workflow alone cannot establish this.
 
 ## Privacy and Retention Transparency
 

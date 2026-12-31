@@ -54,6 +54,7 @@ descriptions when two docs sound similar.
 |---|---|
 | What this project is and how to run it | [`README.md`](../README.md) |
 | What's shipped and what's open | [`TODO.md`](../TODO.md) |
+| What the local Finnish and Estonian rehearsal verified | [31 December launch report](launch-readiness/2026-12-31-local-alpha.md) |
 | Why we made the choices we did | [`docs/DECISIONS.md`](DECISIONS.md) |
 | What changed when (per-PR doc impact) | [`docs/CHANGELOG.md`](CHANGELOG.md) |
 | How the system is wired together | [`ARCHITECTURE.md`](../ARCHITECTURE.md) |

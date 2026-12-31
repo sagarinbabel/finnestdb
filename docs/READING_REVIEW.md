@@ -4,13 +4,13 @@ Read the linked text as it will appear to a learner. Use the actual spelling and
 
 Choose **Easy** for familiar everyday language, **Medium** for independent reading with occasional lookups, or **Hard** for sustained dictionary use. Use **Easy–Medium** and **Medium–Hard** between those points. Consider vocabulary, syntax, older forms and figurative language. Flag uncertainty or any text errors separately.
 
-Reply on the readings pull request with one line per reading. Partial batches are welcome. No code change is needed.
+Return one line per reading in the release chat or on [the readings pull request](https://github.com/sagarinbabel/finnestdb/pull/350). Partial batches are welcome. No code change is needed. Sagar can review all 33 pending texts. Michael’s Estonian request remains open. Record each reviewer’s own judgment and reconcile conflicting ratings explicitly.
 
 `title | rating | one reason with a short example | reviewer initials | review date (YYYY-MM-DD)`
 
 ## Estonian
 
-Michael Nock reviews the 15 additions below. The [three original texts](https://github.com/sagarinbabel/finnestdb/issues/343) are a separate set. Check the naturalness of the two paragraphs in *Herakles*. The source page carries an older editorial notice. The Kunder texts keep their original spelling.
+Michael Nock has been asked to review the 15 additions below and the [three originals](https://github.com/sagarinbabel/finnestdb/issues/343), [Tallinna vanalinn](../internal/catalog/data/et-tallinn-vanalinn-article.txt), [Ta lendab mesipuu poole](../internal/catalog/data/et-mesipuu-poem.txt) and [Linnu keel](../internal/catalog/data/et-linnu-keel-story.txt). Check the naturalness of the two paragraphs in *Herakles*. The source page carries an older editorial notice. The Kunder texts keep their original spelling.
 
 ### Article excerpts
 

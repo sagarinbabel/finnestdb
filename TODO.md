@@ -56,6 +56,12 @@ trails. Stable grill decisions should already be promoted into this TODO,
 
 ## Public alpha gates
 
+**31 December 2026 · Hold public launch.** The [local rehearsal](docs/launch-readiness/2026-12-31-local-alpha.md)
+found inadequate first cards in both starter decks, unresolved dependency
+advisories and high signed-in parse rejection under heavy load. Complete
+the reading ratings and catalog CI check. Repeat on the chosen host with
+a clean launch database, tested alerts and recovery before public access.
+
 Consolidated from the 2026-07-03 product-readiness grill. Use this section as
 the implementation-start checklist, then follow the detailed tasks below.
 
@@ -120,7 +126,7 @@ scope, not accidental creep. See Decisions 23-29.
       default suits its actual core count, and wire parser
       latency/error/rejection counts into production monitoring before
       checking this off.
-- [x] **FI/ET equal-status parity audit** (run 2026-07-04, conditional pass - see docs/launch-readiness/2026-07-04-fi-et-parity-audit.md; sole alpha-blocker PARITY-1 is the deploy-time starter-deck seeding, tracked in the ledger): Finnish and Estonian launch with equal
+- [x] **FI/ET equal-status parity audit** (December walkthrough complete, starter quality remains open): Finnish and Estonian launch with equal
       product status. Before public alpha, run this journey-first: compare the
       same FI and ET learner/admin paths, then attach data, parser-quality,
       embedded-catalog, known-word import, deck/review, feedback/quarantine, UX
@@ -134,9 +140,9 @@ scope, not accidental creep. See Decisions 23-29.
       deck save/detail/review, known-word import, and parser-feedback
       submission all showed full FI/ET parity with concrete evidence (100%
       resolution and gloss attachment both languages). One alpha-blocking
-      finding: official "Top 1000" starter decks do not exist in the DB for
-      either language despite a TODO.md entry claiming this shipped and was
-      verified end-to-end (see ledger row PARITY-1 above). Several
+      finding: at that time, official decks were absent for both languages.
+      The December walkthrough found both decks and graded their first
+      review cards as serious findings (see PARITY-1 below). Several
       differences (FI/ET `translations`/`definitions` table population, UD
       gold-set breadth) were traced to documented, licensed, non-learner-
       visible causes and classified language-specific. Full detail, evidence,
@@ -194,11 +200,10 @@ scope, not accidental creep. See Decisions 23-29.
             meanings" panel and its flag-only escape, on top of the existing
             Go parser-quality assertions. `make first-experience-rc` now runs
             all 18 manifest cases with zero `automation:"pending"` entries.
-      - [ ] Remaining human step: the manual product walkthrough (trust,
-            clarity, first-screen credibility judgment calls per
-            `docs/GO_LIVE_CHECKLIST.md`) and the go/no-go call itself. All
-            automated coverage is in place; this checklist item stays open
-            until that walkthrough runs and findings are graded.
+      - [x] Agent walkthrough of the real Finnish and Estonian journeys
+            with [graded findings](docs/launch-readiness/2026-12-31-local-alpha.md) on 31 December.
+      - [ ] Recheck the corrected first cards and final release. Human
+            assessment of trust, clarity and launch readiness remains open.
 - [x] **Documentation consolidation pass** (done 2026-07-03/04: handoff read order, canonical doc roles, FOR_MICHAEL guide): avoid adding new docs for execution
       ledgers. Keep launch issues in this TODO, keep the quality rubric in
       `docs/GO_LIVE_CHECKLIST.md`, and audit overlapping docs for merge,
@@ -290,7 +295,7 @@ When checking a reading, return to Inspect and submit it unchanged. The
 attribution, source and license in Read must still match the catalog entry.
 [Repeat after marking a word Known and choosing another reading](docs/GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model).
 Michael has the [Estonian review instructions](https://github.com/sagarinbabel/finnestdb/pull/350#issuecomment-8221756528).
-Keep the human walkthroughs and host checks open.
+The walkthrough found serious starter-card issues. Human acceptance and host verification remain open.
 
 **Resolved on the local candidate, 2026-12-28.** The two December blockers
 below no longer appear in the open ledger. Repeat the account and data checks
@@ -317,7 +322,13 @@ database and synthetic learners.
 | ID | Classification | Area | Affected journey/lang | Issue | Evidence | Owner | Exit / revisit condition |
 |---|---|---|---|---|---|---|---|
 | _TBD_ | _blocker / non-dangerous rough edge / post-alpha_ | _auth / parser / review / docs / ops / UX_ | _FI / ET / both_ | _Concise issue_ | _Test, audit note, screenshot, metric, or user report_ | _TBD_ | _Fix, workaround, or revisit trigger_ |
-| PARITY-1 | blocker | ops / decks | both | The July audit found no official starter decks. On 2026-12-27 the restored local database served a Top 1000 deck with 1,000 words for each language. The launch database is unverified. | [July parity audit](docs/launch-readiness/2026-07-04-fi-et-parity-audit.md), journey 11. December check via authenticated `GET /api/decks/public`. | Release owner | Check both launch decks, seed only missing decks per [deployment](docs/DEPLOYMENT.md#seeding-the-cold-start-starter-decks) and verify first review from a fresh learner account. |
+| PARITY-1 | serious, blocks launch | starter decks | both | Both decks have 1,000 entries but the first sentence cards showed only “ok” and “ga”. A fresh seed reproduced 210 FI and 236 ET bare-word examples. | [Walkthrough](docs/launch-readiness/2026-12-31-local-alpha.md#learner-results) | Release owner | Improve examples and definitions without losing progress. Verify a useful first review for fresh accounts on both launch decks. |
+| DEPS-1 | blocker | build | both | Go and Rust scans flagged dependencies of the release. | [Scan results](docs/launch-readiness/2026-12-31-local-alpha.md#dependency-gate) | Release owner | Rebuild with patched dependencies, repeat scans and regression checks. |
+| CAPACITY-1 | blocker | hosting | both | At 1,000 local simulated users 80.8% of signed-in parses returned busy. | [Load test](docs/launch-readiness/2026-12-31-local-alpha.md#capacity) | Release owner | Verify signed-in service under load on the proposed host, including large inputs and proxy alerts. |
+| CATALOG-1 | blocker | release | both | 33 ratings remain pending and CI lacks the regeneration guard. | [Review guide](docs/READING_REVIEW.md) | Release owner and reviewers | Record confirmed ratings, check distribution, regenerate, verify CI. |
+| WORDS-1 | minor | mobile | ET | Crowded Words headings and Finnish placeholder examples on Estonian import. | [Walkthrough](docs/launch-readiness/2026-12-31-local-alpha.md#learner-results) | Release owner | The import uses the selected language. Recheck labels on narrow screens during UI polish. |
+| ANALYSIS-1 | minor | feedback | ET | The feedback fixture shows Laulis as a proper noun. | [Walkthrough](docs/launch-readiness/2026-12-31-local-alpha.md#learner-results) | Release owner | The learner can flag the result. Check with an Estonian reviewer and retest before accepting a parser change. |
+| DEMO-1 | minor | anonymous | both | Anonymous catalog requests returned 401 without disrupting paste or filters. | [Walkthrough](docs/launch-readiness/2026-12-31-local-alpha.md#learner-results) | Release owner | Use the anonymous demo. Avoid unnecessary signed-in catalog calls in the next demo pass. |
 | TRANSFER-1 | non-dangerous rough edge | network | both | [#330](https://github.com/sagarinbabel/finnestdb/pull/330) lets signed-in book transfers continue while data moves. Transfers beyond six minutes can still fail. | [Linux direct and Caddy checks](https://github.com/sagarinbabel/finnestdb/actions/runs/52273444253/job/161655811476) on 2026-12-28 delivered the full synthetic 8 MiB result at 400 kbit/s. Direct stalls released at 15 or 30 seconds. | Release owner | Repeat the [paced test](docs/DEPLOYMENT.md#slow-book-transfers) after proxy or network changes. Check a representative large book on the chosen host before public use. |
 | DICT-1 | non-dangerous rough edge | parser / dictionary data | FI | Top-1000 FI starter deck resolved surface `ase` ("weapon", a top-frequency noun) to lemma `asea`/VERB with gloss "synonym of asettaa" instead of `ase`/NOUN "weapon". Root cause is NOT `seedcolddeck` ranking or parser candidate filtering: `finnestdb.db`'s `forms` table has zero rows for `(form='ase', lemma='ase', pos='NOUN')` - every other inflected form of noun `ase` (aseen, aseita, aseessa, aseeseen, ...) is present, but the bare nominative-singular self-mapping row is missing, while `(form='ase', lemma='asea', pos='VERB')` (an archaic imperative of `asettaa`) is the only row keyed by surface `ase`. `pickBestFormCandidate`/`filterLowValueAlternatives` never get a chance to prefer the noun because there is nothing to rank against - with one candidate row, that row wins by construction. `dict_metadata` shows the live FI import ran 2026-03-13, while `localdata/kaikki/kaikki.org-dictionary-Finnish.jsonl.gz` on disk has mtime 2026-05-07 (~7 weeks newer); the currently-downloaded kaikki dump's single `word="ase"/pos="noun"` entry does list `ase` with `tags:["nominative","singular"]`, so a re-import against the current file is expected to add the missing row. This is dictionary-import staleness, not a ranking bug - do not change `pickBestFormCandidate`/`filterLowValueAlternatives`/`seedcolddeck` to work around it. | `sqlite3 finnestdb.db "SELECT form,lemma,pos FROM forms WHERE lang='FI' AND form='ase'"` returns only the `asea`/VERB row; `SELECT imported_at,row_count FROM dict_metadata WHERE lang='FI'` shows 2026-03-13; PR fixing test-run findings (this PR) | _TBD_ | Re-run `go run ./cmd/importdict -lang fi -db finnestdb.db -file localdata/kaikki/kaikki.org-dictionary-Finnish.jsonl.gz` (or fetch a fresh dump) against a maintainer DB, confirm `SELECT form,lemma,pos FROM forms WHERE lang='FI' AND form='ase'` now includes `ase\|ase\|NOUN`, re-run `cmd/seedcolddeck` for FI to pick up the corrected resolution, then re-freeze the FI parser baseline per `docs/PARSER_EVAL_METHODOLOGY.md` since a dictionary re-import can shift eval numbers. |
 | DATA-1 | post-alpha | ops / admin correction queue | FI | All 8 `correction_issues` rows in the maintainer `finnestdb.db` now read `report_count = 0` / `distinct_reporter_count = 0`, so none can ever earn the `threshold_candidate` badge the admin queue sorts by. Two separate causes, both historical: (a) 5 of the 8 are QA residue from the 2026-07-04 first-experience walkthrough - `norm_surface` values `zzqaadmin20260704142036`, `zzqaaccept20260704142939lpt7`, `zzqareject20260704142939lpt7`, `zzlocalaccept2026070414361398af`, `zzlocalreject2026070414361398af` - that nothing cleans up, so every future `make first-experience-rc` or manual admin walkthrough adds more; (b) the remaining 3 (`kissa`/`kissa`/`PROPN`, `kalaa`, `nopeasti`) are real-shaped reports whose linked `parse_feedback` rows were deleted with their reporting users back when `DeleteUserCascade` did not recount, so `cmd/dbrepair -fix` (PR #295, run 2026-11-07) honestly recomputed them to 0 rather than leaving them claiming reports that no longer exist. Issue 4 also still carries both `quarantined_at` and `fixed_at` - the exact double-timestamp state PR #295 made illegal going forward - with `quarantined_by`/`fixed_by` nulled by the repair. The `zz*` residue is confined to `correction_issues`: `forms`, `lemmas`, `cards`, `users` and `parse_feedback` have zero `zz%` rows. Learner-invisible (admin-only surface), hence post-alpha, but the queue should not open to a real alpha showing 8 evidence-less rows. | `sqlite3 finnestdb.db "SELECT id, norm_surface, status, report_count, (SELECT COUNT(*) FROM parse_feedback pf WHERE pf.correction_issue_id = ci.id) FROM correction_issues ci"` returns 8 rows all at 0/0; `SELECT COUNT(*) FROM correction_issues WHERE norm_surface LIKE 'zz%'` returns 5; pre-repair report at `cmd/dbrepair` output, PR #295 | _TBD_ | Decide per row whether to retire or re-triage: delete the 5 `zz*` QA rows outright, and either delete or hand-annotate the 3 real-shaped ones (their evidence is unrecoverable - the reporters are gone). Then close the leak so the queue stays trustworthy: either have the RC walkthrough clean up the `correction_issues` rows it creates, or give QA fixtures a flag the admin queue filters out. `cmd/dbrepair` deliberately does not delete these (an issue row with no linked reports is not a foreign-key orphan), so this stays a product call rather than a repair-tool change. |

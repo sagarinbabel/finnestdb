@@ -24,6 +24,21 @@ internet ── Caddy (TLS, edge body cap, security headers)
   **unrebuildable user data** (accounts, decks, review state, feedback).
   Losing it loses every user. Backups are not optional.
 
+### Adding capacity
+
+Measure queue time, rejection rates, memory and read latency first. Tune
+`FINNESTDB_PARSER_MAX_CONCURRENCY` on the single host and repeat the mixed
+load test with room for Caddy and backups. If parsing remains the bottleneck,
+the next architectural step is a bounded parser worker pool. Give every
+worker the same versioned parser, read-only dictionary, correction snapshot
+and language tables. Keep session checks, rate limits and learner writes on
+the authoritative app. Do not copy the writable SQLite file to app replicas.
+
+Before running multiple app instances, provide shared session and learner
+storage, coordinate request limits and retries, and test cross-instance
+logout, deletion, quarantine and review consistency. These are future
+deployment changes. The current service runs on one host.
+
 ## Host requirements
 
 - Linux x86_64 with systemd; 2+ cores, 4+ GB RAM.
@@ -32,11 +47,10 @@ internet ── Caddy (TLS, edge body cap, security headers)
   with `du -sh finnestdb.db` and one trial run of `scripts/backup-db.sh`.
 - `sqlite3` CLI (used by the backup script's online `.backup`).
 - Caddy 2.8 or newer for strict proxy-chain handling.
-- Build toolchain (Go ≥ 1.25.12 and Rust stable) on the host, or build the
-  artifacts elsewhere on a matching platform and copy them.
-- Go **1.25.12 or newer is a security requirement**, not a preference - older
-  toolchains have reachable stdlib vulnerabilities (see the 2026-06-03
-  verification report).
+- Build with a supported patched Go toolchain and Rust stable on the host
+  or a matching platform. Go 1.25.12 failed the [December dependency
+  check](launch-readiness/2026-12-31-local-alpha.md#dependency-gate).
+  Recheck both the server and the locked parser dependencies before launch.
 
 ## Build and install layout
 
@@ -74,7 +88,9 @@ Create a dedicated non-login user: `useradd --system --home /opt/finnestdb finne
 
 ## Database artifact
 
-Restore the production dictionary DB before first start. Confirm that
+Use a clean launch artifact. Exclude developer accounts, credentials,
+sessions and private study records. Restore the production dictionary DB
+before first start. Confirm that
 `sqlite3 -readonly finnestdb.db 'PRAGMA journal_mode;'` returns `wal`.
 Stop if it does not. Backups and retention purges can otherwise block saves.
 Budget space for WAL growth while the backup holds a read snapshot.
@@ -411,10 +427,11 @@ go build -o bin/loadtest ./cmd/loadtest
   alert if a timer's last run failed (`systemctl is-failed finnestdb-backup`).
 - **Disk**: alert at 80% - the DB, WAL, and backups all grow.
 - **Parser saturation**: 503 responses from `/api/parse` (or deck-save) mean
-  the parser concurrency semaphore is shedding load; both 429 (rate limit)
-  and 503 (parser saturation) responses carry `Retry-After` and are logged.
-  Grep app logs for these and alert on a sustained rate - an occasional 503
-  under a burst is the semaphore working as designed, but a sustained rate
+  the parser concurrency semaphore is shedding load. Both 429 (rate limit)
+  and 503 (parser saturation) carry `Retry-After`. Count these statuses in
+  the Caddy access log. The December load run saw 503s with no matching
+  app log events. Alert on a sustained rate. An occasional 503 under a
+  burst is expected, but a sustained rate
   means `FINNESTDB_PARSER_MAX_CONCURRENCY` may need raising (if the host has
   spare CPU) or the host needs more capacity. Learners on slow lines do not
   cause them: `/api/parse` gives its slot back before it sends the answer, for
@@ -583,6 +600,14 @@ from the admin UI) before reseeding, so reseeding never leaves a duplicate
 deck behind. Without `-replace`, a same-title deck already existing only
 prints a loud warning and still creates a duplicate - pass the flag whenever
 you're intentionally reseeding.
+
+Count bare-word fallbacks as well as total entries. In the [December
+rehearsal](launch-readiness/2026-12-31-local-alpha.md#learner-results),
+seeding with the supplied examples left 210 Finnish and 236 Estonian
+cards without a sentence. Sign up as a fresh learner per language, add
+the deck, inspect the first card and its definition and save a rating.
+Do not replace an in-use deck without protecting subscriptions and study
+progress. Seeding alone cannot close the quality gate.
 
 ## Pre-launch gate
 

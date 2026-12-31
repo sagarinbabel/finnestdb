@@ -10,6 +10,14 @@ introduced or modified so the docs index stays navigable.
 records why we chose to change it that way. Where the same event appears
 in both files, both entries cross-link.
 
+## 2026-12-31 - Local launch rehearsal
+
+The [Finnish and Estonian walkthrough](launch-readiness/2026-12-31-local-alpha.md)
+records the browser, restore and load results. The [ledger](../TODO.md#alpha-launch-issue-ledger)
+and [release checklist](GO_LIVE_CHECKLIST.md) keep public launch on hold.
+The [runbook](DEPLOYMENT.md) covers starter quality, dependency scans and
+proxy monitoring. The [review guide](READING_REVIEW.md) links all pending texts.
+
 ## 2026-12-31 - Reading credits after resubmission
 
 The [learner flow](USER_FLOWS.md) and [release check](GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model)
