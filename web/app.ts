@@ -2247,11 +2247,11 @@ async function pickCatalogText(id: string): Promise<void> {
             // Reset the live upload/submit handlers' state and the file input.
             ta.form?.reset();
             ta.value = data.text;
-            trustedTextLanguages.set(ta, { text: data.text, lang });
+            trustedTextLanguages.set(ta, { text: data.text, lang, credit: meta });
             ta.dispatchEvent(new Event('input', { bubbles: true }));
             // Open the text like a book: parse now and land on the Read tab
             // (forced below), instead of leaving the learner at the textarea.
-            await runParse(els, 'custom', 'inspect', 'inspect-submit', meta);
+            await runParse(els, 'custom', 'inspect', 'inspect-submit');
             if (state.currentResults) switchResultsTab('read');
         }
     } catch {
@@ -5192,9 +5192,9 @@ function effectiveSourceText(els: ParseFormElements): string {
     return els.text.value;
 }
 
-// Catalog and demo texts have a supplied language. Keep it only while the
-// exact text is unchanged; learner edits and uploaded books use the heuristic.
-const trustedTextLanguages = new WeakMap<HTMLTextAreaElement, { text: string; lang: string }>();
+// Catalog and demo texts have a supplied language, and catalog texts have
+// credit. Keep both only while the exact text is unchanged.
+const trustedTextLanguages = new WeakMap<HTMLTextAreaElement, { text: string; lang: string; credit?: ReadingCredit }>();
 function trustedTextLanguage(els: ParseFormElements): string | undefined {
     const trusted = trustedTextLanguages.get(els.text);
     if (trusted && !els.loadedEpub && trusted.text === els.text.value) return trusted.lang;
@@ -5584,6 +5584,7 @@ const latestFile = new WeakMap<HTMLTextAreaElement, symbol>();
 // press is what invalidates them.
 function clearLoadedEpub(els: ParseFormElements, gateInspectButton: boolean): void {
     latestFile.delete(els.text);
+    trustedTextLanguages.delete(els.text);
     els.loadedEpub = null;
     renderLoadedPill(els, gateInspectButton);
     hideChapterList(els);
@@ -5615,6 +5616,7 @@ async function loadFileIntoForm(
         const data = await uploadEpubForExtraction(file, current);
         if (!current()) return;
         if (!data) return;
+        trustedTextLanguages.delete(els.text);
         const chaptersRaw = data.chapters ?? [];
         const chapters: LoadedEpubChapter[] = chaptersRaw.map(ch => ({
             ...ch,
@@ -5656,6 +5658,7 @@ async function loadFileIntoForm(
     try {
         const raw = await file.text();
         if (!current()) return;
+        trustedTextLanguages.delete(els.text);
         els.text.value = raw.slice(0, MAX_CHARS);
         updateCharCount(els);
         maybeAutoSwitchFromIngest(els, gateInspectButton, 'file');
@@ -5926,7 +5929,6 @@ async function runParse(
     parserMode: ParserMode,
     context: ResultsContext,
     activeBtnId: string,
-    credit?: ReadingCredit,
 ): Promise<void> {
     const session = learnerSession;
     // EPUB scope is per-form: only THIS form's loaded book contributes to
@@ -5935,6 +5937,7 @@ async function runParse(
     const epub = els.loadedEpub;
     const text = (epub ? epub.fullText : els.text.value).trim();
     const trustedLang = trustedTextLanguage(els);
+    const credit = trustedLang ? trustedTextLanguages.get(els.text)?.credit : undefined;
     const lang = trustedLang || els.lang.value;
     const ws = getLangWarningState(text, lang);
 
@@ -7622,6 +7625,7 @@ interface PersistedParse {
     login:          string;
     data?:          ParseResponse;
     lang?:          string;
+    reading?:       ReadingCredit;
     textPreview:    string;
     parserMode:     ParserMode;
     context:        ResultsContext;
@@ -7659,10 +7663,11 @@ function persistLastParse(data: ParseResponse, textPreview: string, parserMode: 
         return;
     } catch {
         // Large dictionary replies can exceed the tab's quota. For a signed-in
-        // reader keep the input alone and rebuild on refresh, never on a click.
+        // reader keep the input and its credit and rebuild on refresh, never on a click.
         if (payload.owner) {
             delete payload.data;
             payload.lang = data.lang;
+            payload.reading = data.reading;
             try {
                 sessionStorage.setItem(LAST_PARSE_KEY, JSON.stringify(payload));
                 return;
@@ -7780,6 +7785,7 @@ async function restoreLastParse(): Promise<boolean> {
             });
             if (!resp.ok) throw new Error();
             fresh = await resp.json();
+            if (payload.reading) fresh.reading = payload.reading;
         } catch {
             if (sameLearner(session)) showToast('Could not reload this text. Please reopen it in Inspect.', 'error');
             return false;

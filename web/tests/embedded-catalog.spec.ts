@@ -11,6 +11,33 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const CATALOG_TEXT = 'Kissa istui ikkunalla ja katseli lintuja pihalla. Aurinko paistoi kirkkaasti.';
+const CATALOG_CREDIT = {
+  attribution: 'Example contributors',
+  source_url: 'https://example.org/source',
+  license: 'CC BY-SA 4.0',
+};
+type CatalogSample = { id: string; language: string; title: string; text: string } & Partial<typeof CATALOG_CREDIT>;
+
+function realCatalogSample(id: string): CatalogSample {
+  const catalog = JSON.parse(readFileSync(join(__dirname, '../../internal/catalog/data/catalog.json'), 'utf8'));
+  const entry = catalog.entries.find((entry: { id: string }) => entry.id === id);
+  return { ...entry, text: readFileSync(join(__dirname, `../../internal/catalog/data/${id}.txt`), 'utf8') };
+}
+
+async function expectReadingCredit(page: Page, sample: CatalogSample): Promise<void> {
+  const expected = { ...CATALOG_CREDIT, ...sample };
+  const credit = page.locator('#reading-credit');
+  await expect(credit).toBeVisible();
+  await expect(credit).toContainText(expected.attribution);
+  await expect(credit.getByRole('link', { name: 'Source', exact: true })).toHaveAttribute('href', expected.source_url);
+  if (expected.license.includes('CC BY-SA 4.0')) {
+    await expect(credit.getByRole('link', { name: 'CC BY-SA 4.0', exact: true })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/');
+    await expect(credit.getByRole('link')).toHaveCount(2);
+  } else {
+    await expect(credit).toContainText(expected.license);
+    await expect(credit.getByRole('link')).toHaveCount(1);
+  }
+}
 
 async function mockSignedInNoDecks(page: Page, active = 'FI', learning = ['FI', 'ET']): Promise<void> {
   await page.route('**/api/me*', async (route) => {
@@ -27,15 +54,15 @@ async function mockSignedInNoDecks(page: Page, active = 'FI', learning = ['FI', 
   });
 }
 
-async function mockCatalog(page: Page, sample = { id: 'fi-sample-story', language: 'fi', title: 'Kissa ikkunalla', text: CATALOG_TEXT }): Promise<void> {
+async function mockCatalog(page: Page, sample: CatalogSample | CatalogSample[] = { id: 'fi-sample-story', language: 'fi', title: 'Kissa ikkunalla', text: CATALOG_TEXT }): Promise<void> {
+  const samples = Array.isArray(sample) ? sample : [sample];
   await page.route('**/api/catalog', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         has_known_words: { FI: false, ET: false },
-        entries: [
-          {
+        entries: samples.map(sample => ({
             id: sample.id,
             language: sample.language,
             title: sample.title,
@@ -44,29 +71,30 @@ async function mockCatalog(page: Page, sample = { id: 'fi-sample-story', languag
             difficulty: 'easy',
             difficulty_review: 'pending',
             corpus_source: 'finnest-original',
-            license: 'CC BY-SA 4.0',
-            source_url: 'https://example.org/source',
-            attribution: 'Example contributors',
+            license: sample.license ?? CATALOG_CREDIT.license,
+            source_url: sample.source_url ?? CATALOG_CREDIT.source_url,
+            attribution: sample.attribution ?? CATALOG_CREDIT.attribution,
             text_length: sample.text.length,
             word_count: 11,
-          },
-        ],
+        })),
       }),
     });
   });
 
-  await page.route(`**/api/catalog/${sample.id}/text`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        id: sample.id,
-        language: sample.language,
-        title: sample.title,
-        text: sample.text,
-      }),
+  for (const sample of samples) {
+    await page.route(`**/api/catalog/${sample.id}/text`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: sample.id,
+          language: sample.language,
+          title: sample.title,
+          text: sample.text,
+        }),
+      });
     });
-  });
+  }
 }
 
 async function mockParse(page: Page): Promise<void> {
@@ -180,8 +208,10 @@ for (const active of ['ET', 'FI']) {
     test(`catalog replaces ${previous} with active ${active} for Read and resubmit`, async ({ page }) => {
       await mockSignedInNoDecks(page, active, active === 'ET' ? ['FI', 'ET'] : ['FI']);
       const id = 'et-varjutus-article';
-      const text = readFileSync(join(__dirname, `../../internal/catalog/data/${id}.txt`), 'utf8').trim();
-      await mockCatalog(page, { id, language: 'et', title: id, text });
+      const sample = realCatalogSample(id);
+      const text = sample.text.trim();
+      expect(sample.text.endsWith('\n')).toBe(true);
+      await mockCatalog(page, sample);
       await mockParse(page);
       const requests: unknown[] = [];
       page.on('request', request => {
@@ -219,9 +249,10 @@ for (const active of ['ET', 'FI']) {
       await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#read-text > p')).toHaveText(text.split(/\n\s*\n/));
       await expect(page.locator('#results-chapter-nav')).toBeHidden();
+      await expectReadingCredit(page, sample);
 
       await page.goto('/#/inspect');
-      await expect(page.locator('#inspect-text')).toHaveValue(text);
+      await expect(page.locator('#inspect-text')).toHaveValue(sample.text);
       await expect(page.locator('#inspect-text')).toBeEnabled();
       await expect(page.locator('#inspect-loaded')).toBeHidden();
       await expect(page.locator('#inspect-chapters')).toBeHidden();
@@ -231,10 +262,172 @@ for (const active of ['ET', 'FI']) {
       await expect.poll(() => requests.length).toBe(2);
       expect(requests[1]).toEqual({ lang: 'ET', parser: 'custom', text });
       await expect(page.locator('#results-page')).toHaveClass(/active/);
+      await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#read-text > p')).toHaveText(text.split(/\n\s*\n/));
       await expect(page.locator('#results-chapter-nav')).toBeHidden();
+      await expectReadingCredit(page, sample);
     });
   }
+}
+
+// Credit belongs to the selected catalog text, not the textarea or learner.
+// Returning to the same bytes after an intervening replacement must not revive it.
+for (const replacement of ['edit', 'unrelated text', 'edit then restore', 'text upload', 'identical text upload', 'EPUB upload', 'form reset', 'learner change']) {
+  test(`catalog credit is cleared by ${replacement}`, async ({ page }) => {
+    await mockSignedInNoDecks(page);
+    await mockCatalog(page);
+    await mockParse(page);
+    await page.goto('/#/dashboard');
+    await page.locator('#dashboard-catalog [data-catalog-id="fi-sample-story"]').click();
+    await expectReadingCredit(page, { id: 'fi-sample-story', language: 'fi', title: 'Kissa ikkunalla', text: CATALOG_TEXT });
+    await page.goto('/#/inspect');
+
+    let text = 'Lintu laulaa.';
+    if (replacement === 'edit') {
+      text = CATALOG_TEXT + ' Oma lause.';
+      await page.locator('#inspect-text').fill(text);
+    } else if (replacement === 'edit then restore') {
+      await page.locator('#inspect-text').fill(text);
+      text = CATALOG_TEXT;
+      await page.locator('#inspect-text').fill(text);
+    } else if (replacement.includes('text upload')) {
+      if (replacement === 'identical text upload') text = CATALOG_TEXT;
+      await page.locator('#inspect-file').setInputFiles({ name: 'own.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
+      await expect(page.locator('#inspect-text')).toHaveValue(text);
+    } else if (replacement === 'EPUB upload') {
+      await page.route('**/api/import/extract', route => route.fulfill({ json: {
+        text, filename: 'own.epub', book_title: 'Own book', char_count: text.length,
+        chapters: [{ title: 'Own chapter', text, char_count: text.length }],
+      } }));
+      await page.locator('#inspect-file').setInputFiles({ name: 'own.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('placeholder') });
+      await expect(page.locator('#inspect-loaded')).toContainText('Own book');
+    } else {
+      if (replacement === 'form reset') {
+        await page.locator('#inspect-form').evaluate((form: HTMLFormElement) => form.reset());
+        text = CATALOG_TEXT;
+      } else if (replacement === 'learner change') {
+        await page.route('**/api/me*', route => route.fulfill({ json: {
+          authenticated: true, user: { id: 2, email: 'bob@example.com', is_admin: false },
+          dashboard: { decks: [] }, languages: { learning: ['FI'], active: 'FI', stats: {} },
+        } }));
+        await page.evaluate(() => {
+          document.cookie = 'history_view=second; path=/';
+          window.dispatchEvent(new Event('focus'));
+        });
+        await expect(page.locator('#nav-user-email')).toHaveText('bob@example.com');
+        await expect(page.locator('#inspect-text')).toHaveValue('');
+        text = CATALOG_TEXT;
+      }
+      await page.locator('#inspect-text').fill(text);
+    }
+
+    const request = page.waitForRequest('**/api/parse');
+    await page.locator('#inspect-submit').click();
+    const body = (await request).postDataJSON();
+    if (replacement === 'EPUB upload') expect(body.chapters).toEqual([{ title: 'Own chapter', text }]);
+    else expect(body).toMatchObject({ lang: 'FI', text });
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expect(page.locator('#read-text')).toContainText(text);
+    await expect(page.locator('#reading-credit')).toBeHidden();
+    await expect(page.locator('#reading-credit')).toBeEmpty();
+    await expect(page.locator('#reading-credit a')).toHaveCount(0);
+  });
+}
+
+for (const extension of ['epub', 'txt']) {
+  test(`a failed ${extension} upload keeps the unchanged catalog credit on resubmit`, async ({ page }) => {
+    const sample = realCatalogSample('et-varjutus-article');
+    if (extension === 'txt') {
+      await page.addInitScript(() => {
+        File.prototype.text = async () => { throw new Error('Could not read file.'); };
+      });
+    }
+    await mockSignedInNoDecks(page, 'ET');
+    await mockCatalog(page, sample);
+    await mockParse(page);
+    await page.route('**/api/import/extract', route => route.fulfill({ status: 400, body: 'Could not extract book.' }));
+    await page.goto('/#/dashboard');
+    await page.locator(`#dashboard-catalog [data-catalog-id="${sample.id}"]`).click();
+    await expectReadingCredit(page, sample);
+    await page.goto('/#/inspect');
+    await page.locator('#inspect-file').setInputFiles({
+      name: `failed.${extension}`, mimeType: extension === 'epub' ? 'application/epub+zip' : 'text/plain', buffer: Buffer.from('unreadable'),
+    });
+    await expect(page.locator('.toast')).toContainText(extension === 'epub' ? 'Could not extract book.' : 'Could not read file.');
+    await expect(page.locator('#inspect-text')).toHaveValue(sample.text);
+    const request = page.waitForRequest('**/api/parse');
+    await page.locator('#inspect-submit').click();
+    expect((await request).postDataJSON()).toMatchObject({ lang: 'ET', text: sample.text.trim() });
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expectReadingCredit(page, sample);
+  });
+}
+
+test('a new catalog selection replaces credit and retains its own public-domain license on resubmit', async ({ page }) => {
+  const first = realCatalogSample('fi-sauna-article');
+  const second = realCatalogSample('fi-syy-poem');
+  await mockSignedInNoDecks(page);
+  await mockCatalog(page, [first, second]);
+  await mockParse(page);
+  await page.goto('/#/dashboard');
+  await page.locator(`#dashboard-catalog [data-catalog-id="${first.id}"]`).click();
+  await expectReadingCredit(page, first);
+
+  await page.goto('/#/dashboard');
+  await page.locator(`#dashboard-catalog [data-catalog-id="${second.id}"]`).click();
+  await expectReadingCredit(page, second);
+  await expect(page.locator('#reading-credit')).not.toContainText(first.attribution!);
+  await page.goto('/#/inspect');
+  await expect(page.locator('#inspect-text')).toHaveValue(second.text);
+  const request = page.waitForRequest('**/api/parse');
+  await page.locator('#inspect-submit').click();
+  expect((await request).postDataJSON()).toMatchObject({ lang: 'FI', text: second.text.trim() });
+  await expect(page.locator('#results-page')).toHaveClass(/active/);
+  await expect(page.locator('#read-text > p')).toHaveText(second.text.trim().split(/\n\s*\n/), { useInnerText: true });
+  await expectReadingCredit(page, second);
+});
+
+for (const id of ['et-varjutus-article', 'fi-syy-poem']) {
+  test(`quota fallback restores ${id} with its attribution and links`, async ({ page }) => {
+    const sample = realCatalogSample(id);
+    await page.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'finnestdb:lastParse:v1' && JSON.parse(value).data) throw new DOMException('Full', 'QuotaExceededError');
+        set.call(this, key, value);
+      };
+    });
+    await mockSignedInNoDecks(page, sample.language.toUpperCase());
+    await mockCatalog(page, sample);
+    await mockParse(page);
+    await page.goto('/#/dashboard');
+    await page.locator(`#dashboard-catalog [data-catalog-id="${id}"]`).click();
+    await expectReadingCredit(page, sample);
+    await page.goto('/#/inspect');
+    await page.locator('#inspect-submit').click();
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expectReadingCredit(page, sample);
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('finnestdb:lastParse:v1')!).data)).toBeUndefined();
+
+    const restored = page.waitForRequest('**/api/parse');
+    await page.reload();
+    expect((await restored).postDataJSON()).toEqual({ lang: sample.language.toUpperCase(), parser: 'custom', text: sample.text.trim() });
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#read-text > p')).toHaveText(sample.text.trim().split(/\n\s*\n/), { useInnerText: true });
+    await expectReadingCredit(page, sample);
+
+    // Saving a different source-only parse replaces the credit too.
+    await page.goto('/#/inspect');
+    await page.locator('#inspect-text').fill('Oma teksti.');
+    await page.locator('#inspect-submit').click();
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await page.reload();
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expect(page.locator('#read-text')).toHaveText('Oma teksti.');
+    await expect(page.locator('#reading-credit')).toBeHidden();
+    await expect(page.locator('#reading-credit')).toBeEmpty();
+  });
 }
 
 test('short own Estonian text submits when the warning is below its minimum length', async ({ page }) => {
