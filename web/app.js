@@ -1732,11 +1732,11 @@ async function pickCatalogText(id) {
             // Reset the live upload/submit handlers' state and the file input.
             ta.form?.reset();
             ta.value = data.text;
-            trustedTextLanguages.set(ta, { text: data.text, lang });
+            trustedTextLanguages.set(ta, { text: data.text, lang, credit: meta });
             ta.dispatchEvent(new Event('input', { bubbles: true }));
             // Open the text like a book: parse now and land on the Read tab
             // (forced below), instead of leaving the learner at the textarea.
-            await runParse(els, 'custom', 'inspect', 'inspect-submit', meta);
+            await runParse(els, 'custom', 'inspect', 'inspect-submit');
             if (state.currentResults)
                 switchResultsTab('read');
         }
@@ -4582,8 +4582,8 @@ function effectiveSourceText(els) {
         return els.loadedEpub.fullText;
     return els.text.value;
 }
-// Catalog and demo texts have a supplied language. Keep it only while the
-// exact text is unchanged; learner edits and uploaded books use the heuristic.
+// Catalog and demo texts have a supplied language, and catalog texts have
+// credit. Keep both only while the exact text is unchanged.
 const trustedTextLanguages = new WeakMap();
 function trustedTextLanguage(els) {
     const trusted = trustedTextLanguages.get(els.text);
@@ -4983,6 +4983,7 @@ const latestFile = new WeakMap();
 // press is what invalidates them.
 function clearLoadedEpub(els, gateInspectButton) {
     latestFile.delete(els.text);
+    trustedTextLanguages.delete(els.text);
     els.loadedEpub = null;
     renderLoadedPill(els, gateInspectButton);
     hideChapterList(els);
@@ -5011,6 +5012,7 @@ async function loadFileIntoForm(els, file, gateInspectButton) {
             return;
         if (!data)
             return;
+        trustedTextLanguages.delete(els.text);
         const chaptersRaw = data.chapters ?? [];
         const chapters = chaptersRaw.map(ch => ({
             ...ch,
@@ -5052,6 +5054,7 @@ async function loadFileIntoForm(els, file, gateInspectButton) {
         const raw = await file.text();
         if (!current())
             return;
+        trustedTextLanguages.delete(els.text);
         els.text.value = raw.slice(0, MAX_CHARS);
         updateCharCount(els);
         maybeAutoSwitchFromIngest(els, gateInspectButton, 'file');
@@ -5290,7 +5293,7 @@ function keepReadingPlace() {
             window.scrollBy({ top: para.getBoundingClientRect().top - top, behavior: 'instant' });
     }, { once: true });
 }
-async function runParse(els, parserMode, context, activeBtnId, credit) {
+async function runParse(els, parserMode, context, activeBtnId) {
     const session = learnerSession;
     // EPUB scope is per-form: only THIS form's loaded book contributes to
     // the parse input. A book held in inspect won't be parsed when the user
@@ -5298,6 +5301,7 @@ async function runParse(els, parserMode, context, activeBtnId, credit) {
     const epub = els.loadedEpub;
     const text = (epub ? epub.fullText : els.text.value).trim();
     const trustedLang = trustedTextLanguage(els);
+    const credit = trustedLang ? trustedTextLanguages.get(els.text)?.credit : undefined;
     const lang = trustedLang || els.lang.value;
     const ws = getLangWarningState(text, lang);
     if (!text)
@@ -6947,10 +6951,11 @@ function persistLastParse(data, textPreview, parserMode, context) {
     }
     catch {
         // Large dictionary replies can exceed the tab's quota. For a signed-in
-        // reader keep the input alone and rebuild on refresh, never on a click.
+        // reader keep the input and its credit and rebuild on refresh, never on a click.
         if (payload.owner) {
             delete payload.data;
             payload.lang = data.lang;
+            payload.reading = data.reading;
             try {
                 sessionStorage.setItem(LAST_PARSE_KEY, JSON.stringify(payload));
                 return;
@@ -7069,6 +7074,8 @@ async function restoreLastParse() {
             if (!resp.ok)
                 throw new Error();
             fresh = await resp.json();
+            if (payload.reading)
+                fresh.reading = payload.reading;
         }
         catch {
             if (sameLearner(session))
