@@ -396,8 +396,10 @@ levels say “estimated”. Read shows the attribution, source and license on
 first open and when the learner returns to Inspect and submits the same
 text unchanged. If a browser storage limit forces a signed-in tab to rebuild
 the result from the saved text on reload, the same credit stays visible.
-A different reading brings its own credits. Pasting unrelated
-text or uploading a book clears the previous reading’s credits.
+A different reading brings its own credits. When marking a word Known
+changes the reading estimates, the next reading still shows the source
+and license of the selected card. Pasting unrelated text or uploading a
+book clears the previous reading’s credits.
 See the [blind review guide](READING_REVIEW.md).
 
 ```

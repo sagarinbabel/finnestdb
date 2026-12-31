@@ -288,6 +288,7 @@ and [the expanded catalog](https://github.com/sagarinbabel/finnestdb/pull/350)
 are included in [the local release](https://github.com/sagarinbabel/finnestdb/pull/351).
 When checking a reading, return to Inspect and submit it unchanged. The
 attribution, source and license in Read must still match the catalog entry.
+[Repeat after marking a word Known and choosing another reading](docs/GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model).
 Michael has the [Estonian review instructions](https://github.com/sagarinbabel/finnestdb/pull/350#issuecomment-8221756528).
 Keep the human walkthroughs and host checks open.
 

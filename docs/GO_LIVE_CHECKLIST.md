@@ -446,6 +446,13 @@ credit after the automatic reparse. Check that selecting another reading
 changes the credits and that an unrelated paste or successful upload clears
 the previous credit. A failed upload must leave the unchanged reading intact.
 
+Check the next selection after a vocabulary change. In Inspect, open
+*Pühapäev*, mark a word Known and wait for the save. Return directly to
+Inspect, clear the text and choose *Varjutus* from the cards that reappear.
+Compare its attribution, source URL and license link with the *Varjutus*
+entry on first open and again after submitting the unchanged text. This
+covers the interval while FinnEst refreshes personalized reading estimates.
+
 Required before go-live:
 
 - Human-review the computed difficulty for every shipped FI text (Sagar) and ET

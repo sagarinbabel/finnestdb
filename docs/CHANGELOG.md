@@ -13,7 +13,8 @@ in both files, both entries cross-link.
 ## 2026-12-31 - Reading credits after resubmission
 
 The [learner flow](USER_FLOWS.md) and [release check](GO_LIVE_CHECKLIST.md#embedded-catalog-difficulty-model)
-cover both the first display and a second submission from Inspect. The
+cover the first display, a second submission from Inspect and selecting a
+different reading after marking a word Known. The
 [launch ledger](../TODO.md#alpha-launch-issue-ledger) keeps human difficulty
 review separate from the automated credit checks.
 
