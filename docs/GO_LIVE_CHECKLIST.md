@@ -440,8 +440,11 @@ On desktop and a narrow screen, open a catalog reading in Read. Compare the
 attribution, source URL and license with the source register. Return to Inspect
 and submit the unchanged text again. Verify the same visible credit and link
 destinations. Repeat with *Varjutus* after loading an EPUB. Both submissions
-must show the article in Estonian. Check that selecting another reading changes
-the credits and that an unrelated paste or upload clears the previous credit.
+must show the article in Estonian. Simulate a storage quota that permits
+saving the source but excludes the full parse, reload the tab and verify the
+credit after the automatic reparse. Check that selecting another reading
+changes the credits and that an unrelated paste or successful upload clears
+the previous credit. A failed upload must leave the unchanged reading intact.
 
 Required before go-live:
 

@@ -394,7 +394,9 @@ the global difficulty label; if not, it should prompt them to import known
 words. Personal fit counts confirmed spellings and meanings. Unreviewed
 levels say “estimated”. Read shows the attribution, source and license on
 first open and when the learner returns to Inspect and submits the same
-text unchanged. A different reading brings its own credits. Pasting unrelated
+text unchanged. If a browser storage limit forces a signed-in tab to rebuild
+the result from the saved text on reload, the same credit stays visible.
+A different reading brings its own credits. Pasting unrelated
 text or uploading a book clears the previous reading’s credits.
 See the [blind review guide](READING_REVIEW.md).
 
