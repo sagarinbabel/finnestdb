@@ -2101,8 +2101,12 @@ function paintCatalogGrid(gridId: string): void {
     grid.innerHTML = entries.map(e => renderCatalogCard(e, hasKnown)).join('');
 
     grid.querySelectorAll<HTMLButtonElement>('[data-catalog-id]').forEach(btn => {
+        const entry = entries.find(e => e.id === btn.dataset.catalogId);
+        if (!entry) return;
+        // A Known save can invalidate fit data while this card is still shown.
+        const { id, language, attribution, source_url, license } = entry;
         btn.addEventListener('click', () => {
-            void pickCatalogText(btn.dataset.catalogId || '');
+            void pickCatalogText({ id, language, attribution, source_url, license });
         });
     });
 }
@@ -2150,10 +2154,10 @@ function renderCatalogCard(e: CatalogEntry, hasKnownForLang: boolean): string {
 // Words/Inspect path), then parses immediately and lands on the Read tab - zero
 // intermediate clicks. The owner hit a dead end here before: the text stopped at
 // the textarea and there was no obvious next step (USER_FLOWS §"catalog").
-async function pickCatalogText(id: string): Promise<void> {
+async function pickCatalogText(meta: Pick<CatalogEntry, 'id' | 'language'> & ReadingCredit): Promise<void> {
+    const id = meta.id;
     if (!id) return;
     const session = learnerSession;
-    const meta = state.catalog?.entries.find(e => e.id === id);
     try {
         const resp = await fetchWithDeadline(`/api/catalog/${encodeURIComponent(id)}/text`, { credentials: 'same-origin' });
         if (!resp.ok) {
@@ -2162,7 +2166,7 @@ async function pickCatalogText(id: string): Promise<void> {
         }
         const data = await resp.json() as { language: string; text: string };
         if (!sameLearner(session)) return;
-        const lang = (data.language || meta?.language || 'fi').toUpperCase();
+        const lang = (data.language || meta.language || 'fi').toUpperCase();
         if (lang !== state.activeLanguage && state.learningLanguages.includes(lang)) {
             await setActiveLanguage(lang);
         }
