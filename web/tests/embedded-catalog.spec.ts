@@ -387,6 +387,61 @@ test('a new catalog selection replaces credit and retains its own public-domain 
   await expectReadingCredit(page, second);
 });
 
+// Saving Known invalidates personalized catalog fit. The still-rendered picker
+// must keep the next text's public credit, on both its first Read and resubmit.
+for (const grid of ['inspect', 'dashboard']) {
+  test(`catalog credit survives a Known save before selecting from ${grid}`, async ({ page }) => {
+    const first = realCatalogSample('et-puhapaev-article');
+    const second = realCatalogSample('et-varjutus-article');
+    await mockSignedInNoDecks(page, 'ET');
+    await mockCatalog(page, [first, second]);
+    await page.route('**/api/parse', route => route.fulfill({ json: {
+      lang: route.request().postDataJSON().lang,
+      parser: 'custom', total_tokens: 1,
+      words: [{ lemma: 'pühapäev', pos: 'NOUN', forms: ['Pühapäev'], count: 1 }],
+      sentences: [],
+    } }));
+    await page.route('**/api/lemma-state', route => route.fulfill({ json: { status: 'known' } }));
+    await page.goto('/#/inspect');
+    await page.locator(`#inspect-catalog [data-catalog-id="${first.id}"]`).click();
+    await expectReadingCredit(page, first);
+
+    await page.locator('#results-tab-words').click();
+    const mark = page.locator('#word-table-body .word-pill-known').first();
+    await expect(mark).toHaveText('Unknown');
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/lemma-state') && response.request().method() === 'POST');
+    await mark.click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({ lang: 'ET', lemma: 'pühapäev', pos: 'NOUN', status: 'known' });
+    await expect(mark).toHaveText('Known');
+    await expect(mark).toBeEnabled();
+    await expect(page.locator('.toast.success')).toContainText('Word marked known.');
+
+    await page.goto('/#/inspect');
+    await page.locator('#inspect-text').fill('');
+    await expect(page.locator('#inspect-catalog-section')).toBeVisible();
+    if (grid === 'dashboard') await page.goto('/#/dashboard');
+    const opened = page.waitForRequest('**/api/parse');
+    await page.locator(`#${grid}-catalog [data-catalog-id="${second.id}"]`).click();
+    expect((await opened).postDataJSON()).toEqual({ lang: 'ET', parser: 'custom', text: second.text.trim() });
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#read-text > p')).toHaveText(second.text.trim().split(/\n\s*\n/));
+    await expectReadingCredit(page, second);
+
+    await page.goto('/#/inspect');
+    await expect(page.locator('#inspect-text')).toHaveValue(second.text);
+    const resubmitted = page.waitForRequest('**/api/parse');
+    await page.locator('#inspect-submit').click();
+    expect((await resubmitted).postDataJSON()).toEqual({ lang: 'ET', parser: 'custom', text: second.text.trim() });
+    await expect(page.locator('#results-page')).toHaveClass(/active/);
+    await expect(page.locator('#results-tab-read')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#read-text > p')).toHaveText(second.text.trim().split(/\n\s*\n/));
+    await expectReadingCredit(page, second);
+  });
+}
+
 for (const id of ['et-varjutus-article', 'fi-syy-poem']) {
   test(`quota fallback restores ${id} with its attribution and links`, async ({ page }) => {
     const sample = realCatalogSample(id);
